@@ -1,0 +1,29 @@
+package main
+
+import (
+	"bytes"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestRunNoArgs(t *testing.T) {
+	var out, errb bytes.Buffer
+	assert.Equal(t, 2, run(nil, &out, &errb))
+	assert.Contains(t, errb.String(), "usage: proxyprobe <api|worker|scheduler|echo|judge>")
+}
+
+func TestRunUnknown(t *testing.T) {
+	var out, errb bytes.Buffer
+	assert.Equal(t, 2, run([]string{"nope"}, &out, &errb))
+}
+
+func TestRunStubs(t *testing.T) {
+	for _, cmd := range []string{"api", "worker", "scheduler", "echo", "judge"} {
+		t.Run(cmd, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			assert.Equal(t, 2, run([]string{cmd}, &out, &errb))
+			assert.Contains(t, errb.String(), "not implemented in P0")
+		})
+	}
+}

@@ -1,0 +1,5 @@
+/bin
+*.mmdb
+.env
+testenv/.data/
+.superpowers/
