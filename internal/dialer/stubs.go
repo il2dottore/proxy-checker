@@ -17,9 +17,6 @@ func dialSOCKSStub(ctx context.Context, p Proxy, o Options, host string, port ui
 	return nil, newErr(p, StageConnect, CodeConnError, errNotYet)
 }
 
-func dialSOCKS4(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
-	return dialSOCKSStub(ctx, p, o, host, port)
-}
 
 func dialSOCKS5(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
 	return dialSOCKSStub(ctx, p, o, host, port)

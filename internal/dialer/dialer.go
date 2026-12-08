@@ -224,6 +224,10 @@ func handshake(ctx context.Context, p Proxy, conn net.Conn, fn func() (Stage, Co
 	}
 	if err != nil {
 		_ = conn.Close()
+		var re *replyError
+		if code == "" && errors.As(err, &re) {
+			code = re.code
+		}
 		if code == "" {
 			code = classify(ctx, err)
 		}
@@ -231,3 +235,12 @@ func handshake(ctx context.Context, p Proxy, conn net.Conn, fn func() (Stage, Co
 	}
 	return nil
 }
+
+// replyError is a protocol-level failure read from a proxy reply; it carries
+// its §4.3 code.
+type replyError struct {
+	code Code
+	msg  string
+}
+
+func (e *replyError) Error() string { return "dialer: " + e.msg }
