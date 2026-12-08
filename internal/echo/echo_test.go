@@ -77,6 +77,11 @@ func TestEchoPaths(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
 
+func TestNoTrustedProxiesReturnsPeer(t *testing.T) {
+	assert.Equal(t, "127.0.0.1", ipOf(t, serve(t, nil, "GET", "/", "127.0.0.1:1", "")))
+	assert.Equal(t, "::1", ipOf(t, serve(t, nil, "GET", "/", "[::1]:1", "9.9.9.9")))
+}
+
 func TestParsePrefixes(t *testing.T) {
 	p, err := ParsePrefixes([]string{" 127.0.0.1/32 ", "::1/128", ""})
 	require.NoError(t, err)

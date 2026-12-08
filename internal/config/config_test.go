@@ -13,7 +13,7 @@ func TestConfigDefaults(t *testing.T) {
 	cfg, err := Load()
 	require.NoError(t, err)
 	assert.Equal(t, ":8080", cfg.EchoAddr)
-	assert.Equal(t, []string{"127.0.0.1/32", "::1/128"}, cfg.EchoTrustedProxies)
+	assert.Empty(t, cfg.EchoTrustedProxies, "no proxy is trusted unless configured")
 }
 
 func TestConfigEnv(t *testing.T) {
