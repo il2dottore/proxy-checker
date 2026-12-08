@@ -1,0 +1,28 @@
+# Echo host, VPS C (T2.8, T4.1). Needs native IPv6 and A + AAAA records.
+# Usage: DOMAIN=example.org docker compose up -d
+#
+# Both services use host networking: with published ports, Docker's userland
+# proxy would replace the client's real address (IPv6 in particular) with a
+# gateway address, and the echo would report the wrong IP.
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+  echo:
+    image: ghcr.io/${IMAGE_OWNER:?set IMAGE_OWNER}/proxy-checker:${TAG:-latest}
+    command: ["echo"]
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      ECHO_ADDR: "127.0.0.1:8080"
+      ECHO_TRUSTED_PROXIES: "127.0.0.1/32,::1/128"
+volumes:
+  caddy_data:
+  caddy_config:

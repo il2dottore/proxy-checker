@@ -2,10 +2,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"proxyprobe/internal/config"
+	"proxyprobe/internal/echo"
 )
 
 const usage = "usage: proxyprobe <api|worker|scheduler|echo|judge>"
@@ -38,7 +46,39 @@ func notImplemented(stderr io.Writer, cmd string) int {
 	return 2
 }
 
-// runEcho serves the echo endpoint (T2.8). Filled in by Task 6.
-func runEcho(_ *slog.Logger, stderr io.Writer) int {
-	return notImplemented(stderr, "echo")
+// runEcho serves the echo endpoint (T2.8) until SIGINT/SIGTERM.
+func runEcho(log *slog.Logger, _ io.Writer) int {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Error("config", "err", err)
+		return 1
+	}
+	trusted, err := echo.ParsePrefixes(cfg.EchoTrustedProxies)
+	if err != nil {
+		log.Error("config", "err", err)
+		return 1
+	}
+	srv := &http.Server{
+		Addr:              cfg.EchoAddr,
+		Handler:           echo.Handler(trusted),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	log.Info("echo listening", "addr", cfg.EchoAddr)
+	select {
+	case err := <-errc:
+		log.Error("echo", "err", err)
+		return 1
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		log.Error("echo shutdown", "err", err)
+		return 1
+	}
+	return 0
 }

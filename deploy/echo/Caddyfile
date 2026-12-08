@@ -1,0 +1,12 @@
+# Echo host, VPS C (T2.8, T4.1). Caddy terminates TLS (Let's Encrypt) and
+# serves HTTP/1.1 + HTTP/2 by default.
+#
+# DNS decides the address family per name (T2.6):
+#   echo.<domain>     A + AAAA
+#   v4.echo.<domain>  A only
+#   v6.echo.<domain>  AAAA only
+echo.{$DOMAIN}, v4.echo.{$DOMAIN}, v6.echo.{$DOMAIN} {
+	# Caddy sets X-Forwarded-For; echo trusts it only from Caddy's address
+	# (ECHO_TRUSTED_PROXIES).
+	reverse_proxy 127.0.0.1:8080
+}

@@ -19,11 +19,18 @@ func TestRunUnknown(t *testing.T) {
 }
 
 func TestRunStubs(t *testing.T) {
-	for _, cmd := range []string{"api", "worker", "scheduler", "echo", "judge"} {
+	for _, cmd := range []string{"api", "worker", "scheduler", "judge"} {
 		t.Run(cmd, func(t *testing.T) {
 			var out, errb bytes.Buffer
 			assert.Equal(t, 2, run([]string{cmd}, &out, &errb))
 			assert.Contains(t, errb.String(), "not implemented in P0")
 		})
 	}
+}
+
+func TestRunEchoBadTrustedProxies(t *testing.T) {
+	t.Setenv("ECHO_TRUSTED_PROXIES", "not-a-cidr")
+	var out, errb bytes.Buffer
+	assert.Equal(t, 1, run([]string{"echo"}, &out, &errb))
+	assert.Contains(t, errb.String(), "not-a-cidr")
 }
