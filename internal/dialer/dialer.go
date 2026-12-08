@@ -101,8 +101,15 @@ func DialContext(ctx context.Context, p Proxy, o Options, network, addr string) 
 // splitAddr splits "host:port" and validates the port.
 func splitAddr(addr string) (string, uint16, error) {
 	host, ps, err := net.SplitHostPort(addr)
-	if err != nil || host == "" {
+	if err != nil || host == "" || len(host) > 255 {
 		return "", 0, errBadAddr
+	}
+	// The host goes verbatim into a CONNECT line or a SOCKS request: refuse
+	// control characters and spaces (request splitting).
+	for i := 0; i < len(host); i++ {
+		if host[i] <= ' ' || host[i] == 0x7f {
+			return "", 0, errBadAddr
+		}
 	}
 	port, err := strconv.ParseUint(ps, 10, 16)
 	if err != nil || port == 0 {
@@ -188,4 +195,39 @@ func connectProxy(ctx context.Context, p Proxy, o Options) (net.Conn, error) {
 		return nil, newErr(p, StageTLS, classify(ctx, err), err)
 	}
 	return tc, nil
+}
+
+// resolve looks host up locally (RemoteDNS off).
+func resolve(ctx context.Context, o Options, host string) ([]netip.Addr, error) {
+	r := net.DefaultResolver
+	if o.NetDialer != nil && o.NetDialer.Resolver != nil {
+		r = o.NetDialer.Resolver
+	}
+	addrs, err := r.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	for i := range addrs {
+		addrs[i] = addrs[i].Unmap()
+	}
+	return addrs, nil
+}
+
+// handshake runs fn on conn under guard and closes conn on any failure.
+// fn returns the stage and code of a failure; code "" means classify(err).
+func handshake(ctx context.Context, p Proxy, conn net.Conn, fn func() (Stage, Code, error)) error {
+	release := guard(ctx, conn)
+	st, code, err := fn()
+	rerr := release()
+	if err == nil && rerr != nil {
+		st, code, err = StageConnect, "", rerr
+	}
+	if err != nil {
+		_ = conn.Close()
+		if code == "" {
+			code = classify(ctx, err)
+		}
+		return newErr(p, st, code, err)
+	}
+	return nil
 }

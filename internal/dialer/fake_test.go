@@ -2,7 +2,15 @@ package dialer
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
+	"io"
+	"math/big"
 	"net"
 	"net/netip"
 	"sync/atomic"
@@ -102,4 +110,55 @@ func assertCancelReturnsFast(t *testing.T, scheme Scheme, user string) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("fake proxy never saw the connection close")
 	}
+}
+
+// scripted returns a fake proxy that reads exactly len(expect) bytes, reports
+// them on got, writes reply, then drains until the peer closes.
+func scripted(t *testing.T, expect, reply []byte) (netip.AddrPort, <-chan []byte) {
+	t.Helper()
+	got := make(chan []byte, 1)
+	ap := fakeProxy(t, func(c net.Conn) {
+		serveScript(c, expect, reply, got)
+	})
+	return ap, got
+}
+
+func serveScript(c net.Conn, expect, reply []byte, got chan<- []byte) {
+	buf := make([]byte, len(expect))
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	n, _ := io.ReadFull(c, buf)
+	got <- buf[:n]
+	_ = c.SetReadDeadline(time.Time{})
+	if len(reply) > 0 {
+		_, _ = c.Write(reply)
+	}
+	_, _ = io.Copy(io.Discard, c)
+}
+
+// requireGot asserts the fake read exactly want.
+func requireGot(t *testing.T, got <-chan []byte, want []byte) {
+	t.Helper()
+	select {
+	case b := <-got:
+		require.Equal(t, want, b)
+	case <-time.After(3 * time.Second):
+		t.Fatal("fake proxy read nothing")
+	}
+}
+
+// selfSigned returns a TLS server config with a fresh self-signed cert.
+func selfSigned(t *testing.T) *tls.Config {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "fake-proxy"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
 }

@@ -8,7 +8,7 @@ import (
 
 var errNotYet = errors.New("dialer: not implemented")
 
-func dialHTTP(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
+func dialSOCKSStub(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
 	conn, err := connectProxy(ctx, p, o)
 	if err != nil {
 		return nil, err
@@ -18,9 +18,9 @@ func dialHTTP(ctx context.Context, p Proxy, o Options, host string, port uint16)
 }
 
 func dialSOCKS4(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
-	return dialHTTP(ctx, p, o, host, port)
+	return dialSOCKSStub(ctx, p, o, host, port)
 }
 
 func dialSOCKS5(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
-	return dialHTTP(ctx, p, o, host, port)
+	return dialSOCKSStub(ctx, p, o, host, port)
 }
