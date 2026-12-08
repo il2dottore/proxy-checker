@@ -39,9 +39,10 @@ type Refresher struct {
 	client *http.Client
 	cur    atomic.Pointer[Set]
 
-	mu     sync.Mutex // serialises Refresh; guards lists and status
-	lists  map[string]list
-	status map[string]SourceStatus
+	refreshMu sync.Mutex // serialises Refresh
+	mu        sync.Mutex // guards lists and status; never held across a fetch
+	lists     map[string]list
+	status    map[string]SourceStatus
 }
 
 // NewRefresher returns a Refresher whose Current() is an empty Set until the
@@ -75,8 +76,8 @@ func (r *Refresher) Status() []SourceStatus {
 // the new tables plus the previous table of each source that failed. It
 // returns the failures joined.
 func (r *Refresher) Refresh(ctx context.Context) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
 
 	type outcome struct {
 		l   list
@@ -97,6 +98,8 @@ func (r *Refresher) Refresh(ctx context.Context) error {
 	}
 	wg.Wait()
 
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	now := time.Now()
 	var errs []error
 	set := &Set{}

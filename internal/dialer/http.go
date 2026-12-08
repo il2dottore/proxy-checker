@@ -21,12 +21,9 @@ var (
 	errNoAddress      = errors.New("dialer: destination has no usable address")
 )
 
-// destHost returns the host to put on the wire: the host itself when it is an
-// IP or RemoteDNS is on, else the first locally resolved address kept by keep.
-func destHost(ctx context.Context, o Options, host string, keep func(netip.Addr) bool) (string, error) {
-	if _, err := netip.ParseAddr(host); err == nil || o.RemoteDNS {
-		return host, nil
-	}
+// resolveFirst resolves host locally and returns the first address kept by
+// keep (nil keeps all).
+func resolveFirst(ctx context.Context, o Options, host string, keep func(netip.Addr) bool) (string, error) {
 	addrs, err := resolve(ctx, o, host)
 	if err != nil {
 		return "", err

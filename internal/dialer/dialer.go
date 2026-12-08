@@ -89,10 +89,11 @@ func DialContext(ctx context.Context, p Proxy, o Options, network, addr string) 
 	}
 	// RemoteDNS off: resolve here, keeping only the family the network asks
 	// for (and only IPv4 for SOCKS4, T2.6). The per-scheme code then sees an
-	// IP literal.
-	if _, err := netip.ParseAddr(host); err != nil && !o.RemoteDNS {
+	// IP literal. Plain SOCKS4 cannot carry a hostname (T2.4 lists RemoteDNS
+	// for SOCKS4a/5 and CONNECT only), so it always resolves locally.
+	if _, err := netip.ParseAddr(host); err != nil && (!o.RemoteDNS || p.Scheme == SOCKS4) {
 		keep := familyFilter(network, p.Scheme == SOCKS4 || p.Scheme == SOCKS4A)
-		h, err := destHost(ctx, o, host, keep)
+		h, err := resolveFirst(ctx, o, host, keep)
 		switch {
 		case errors.Is(err, errNoAddress):
 			return nil, newErr(p, StageConnect, CodeUnsupportedAddress, err)

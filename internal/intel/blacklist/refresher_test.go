@@ -161,3 +161,30 @@ func TestRunRefreshesPeriodically(t *testing.T) {
 	go r.Run(ctx, 20*time.Millisecond)
 	require.Eventually(t, func() bool { return n.Load() >= 3 }, 2*time.Second, 10*time.Millisecond)
 }
+
+// TestStatusDuringRefresh: Status and Current must not wait for a slow fetch.
+func TestStatusDuringRefresh(t *testing.T) {
+	f, srv := newFake(t)
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	f.set("/a", func(w http.ResponseWriter) {
+		started <- struct{}{}
+		<-release
+		_, _ = w.Write([]byte("1.1.1.1\n"))
+	})
+	r := NewRefresher(twoSources(srv.URL)[:1], srv.Client())
+	done := make(chan error, 1)
+	go func() { done <- r.Refresh(context.Background()) }()
+	<-started
+	got := make(chan []SourceStatus, 1)
+	go func() { got <- r.Status() }()
+	select {
+	case st := <-got:
+		assert.Len(t, st, 1)
+	case <-time.After(500 * time.Millisecond):
+		t.Error("Status blocked during refresh")
+	}
+	close(release)
+	require.NoError(t, <-done)
+	assert.Equal(t, 1, r.Status()[0].EntryCount)
+}

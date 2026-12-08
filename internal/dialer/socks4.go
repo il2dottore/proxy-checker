@@ -11,8 +11,9 @@ import (
 )
 
 // dialSOCKS4 tunnels through a SOCKS4 or SOCKS4a proxy (T2.4). An IPv4
-// destination uses the SOCKS4 form; a hostname with RemoteDNS uses the 4a
-// form (DSTIP 0.0.0.1 + hostname), for either scheme (T2.6 fallback).
+// destination uses the SOCKS4 form; a hostname reaches here only for SOCKS4A
+// with RemoteDNS and uses the 4a form (DSTIP 0.0.0.1 + hostname). Scheme
+// SOCKS4 hostnames are resolved to IPv4 in DialContext.
 func dialSOCKS4(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
 	if strings.IndexByte(p.Username, 0) >= 0 {
 		return nil, newErr(p, StageConnect, CodeAuthFailed, errors.New("dialer: NUL in SOCKS4 user ID"))
@@ -26,7 +27,7 @@ func dialSOCKS4(ctx context.Context, p Proxy, o Options, host string, port uint1
 	if a, err := netip.ParseAddr(host); err == nil {
 		ip4 = a.Unmap().As4() // IPv6 refused in DialContext; local DNS resolved there
 	} else {
-		hostname = host // RemoteDNS: SOCKS4a form
+		hostname = host // SOCKS4A + RemoteDNS: 4a form
 		ip4 = [4]byte{0, 0, 0, 1}
 	}
 	req = append(req, ip4[:]...)

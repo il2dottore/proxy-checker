@@ -134,3 +134,13 @@ func TestGeoWatch(t *testing.T) {
 		return db.Lookup(netip.MustParseAddr("81.2.69.160")).City == "Leeds"
 	}, 2*time.Second, 20*time.Millisecond)
 }
+
+// TestGeoCloseKeepsInFlightReaders: a lookup that loaded the readers just
+// before Close must still be able to use them (no immediate unmap).
+func TestGeoCloseKeepsInFlightReaders(t *testing.T) {
+	db, _, _, _ := openTest(t)
+	r := db.cur.Load()
+	require.NoError(t, db.Close())
+	assert.True(t, r.city.Lookup(netip.MustParseAddr("81.2.69.160")).Found())
+	assert.Equal(t, Info{}, db.Lookup(netip.MustParseAddr("81.2.69.160")))
+}

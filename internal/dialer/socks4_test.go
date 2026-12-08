@@ -36,15 +36,23 @@ func TestSOCKS4UserID(t *testing.T) {
 
 func TestSOCKS4aHostname(t *testing.T) {
 	want := append([]byte{0x04, 0x01, 0x00, 0x50, 0x00, 0x00, 0x00, 0x01, 0x00}, "example.com\x00"...)
-	for _, sc := range []Scheme{SOCKS4, SOCKS4A} {
-		t.Run(sc.String(), func(t *testing.T) {
-			ap, got := scripted(t, want, s4ok)
-			c, err := DialContext(testCtx(t), Proxy{Scheme: sc, Addr: ap}, DefaultOptions(), "tcp", "example.com:80")
-			require.NoError(t, err)
-			defer c.Close()
-			requireGot(t, got, want)
-		})
-	}
+	ap, got := scripted(t, want, s4ok)
+	c, err := DialContext(testCtx(t), Proxy{Scheme: SOCKS4A, Addr: ap}, DefaultOptions(), "tcp", "example.com:80")
+	require.NoError(t, err)
+	defer c.Close()
+	requireGot(t, got, want)
+}
+
+// TestSOCKS4HostnameResolvesLocally: plain SOCKS4 servers cannot take a
+// hostname, so Scheme SOCKS4 resolves locally even with RemoteDNS on (T2.4
+// lists RemoteDNS for SOCKS4a/5 and CONNECT only).
+func TestSOCKS4HostnameResolvesLocally(t *testing.T) {
+	want := []byte{0x04, 0x01, 0x00, 0x50, 0x7F, 0x00, 0x00, 0x01, 0x00}
+	ap, got := scripted(t, want, s4ok)
+	c, err := DialContext(testCtx(t), Proxy{Scheme: SOCKS4, Addr: ap}, DefaultOptions(), "tcp", "localhost:80")
+	require.NoError(t, err)
+	defer c.Close()
+	requireGot(t, got, want)
 }
 
 func TestSOCKS4LocalDNS(t *testing.T) {

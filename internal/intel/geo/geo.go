@@ -26,6 +26,8 @@ type Info struct {
 	Org         string
 }
 
+var errClosed = errors.New("geo: database closed")
+
 // closeDelay is how long a swapped-out reader stays open, so lookups that
 // loaded it just before the swap never touch unmapped memory.
 const closeDelay = time.Minute
@@ -47,7 +49,9 @@ type DB struct {
 	mu                sync.Mutex // serialises Reload
 }
 
-// Open opens both databases.
+// Open opens both databases. Replace the files only by rename (as
+// geoipupdate does): overwriting one in place under a live mmap crashes the
+// process.
 func Open(cityPath, asnPath string) (*DB, error) {
 	d := &DB{cityPath: cityPath, asnPath: asnPath}
 	r, err := d.open()
@@ -84,6 +88,9 @@ func (d *DB) open() (*readers, error) {
 func (d *DB) Reload() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.cur.Load() == nil {
+		return errClosed
+	}
 	r, err := d.open()
 	if err != nil {
 		return err
@@ -95,10 +102,14 @@ func (d *DB) Reload() error {
 	return nil
 }
 
-// Close closes the current readers. Lookup must not be called afterwards.
+// Close retires the current readers. Later lookups return zero Info; the
+// files are unmapped after closeDelay, so lookups already in flight finish
+// safely (an unmapped read would be an unrecoverable SIGSEGV).
 func (d *DB) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if r := d.cur.Swap(nil); r != nil {
-		r.close()
+		time.AfterFunc(closeDelay, r.close)
 	}
 	return nil
 }
