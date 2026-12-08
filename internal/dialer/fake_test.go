@@ -85,9 +85,10 @@ func testCtx(t *testing.T) context.Context {
 	return ctx
 }
 
-// assertCancelReturnsFast checks Review Focus 5 for one scheme: a silent
-// proxy, ctx cancelled 100 ms in, DialContext returns ≤ 300 ms after the
-// cancel with conn_error, and the proxy side sees its connection closed.
+// assertCancelReturnsFast checks that cancelling mid-handshake fails fast
+// for one scheme: against a silent proxy, with ctx cancelled 100 ms in,
+// DialContext returns ≤ 300 ms after the cancel with conn_error, and the
+// proxy side sees its connection closed.
 func assertCancelReturnsFast(t *testing.T, scheme Scheme, user string) {
 	t.Helper()
 	done := make(chan error, 1)

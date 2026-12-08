@@ -5,3 +5,8 @@ bin
 testenv/.data
 deploy/.env
 *.mmdb
+plans
+SPECIFICATION.md
+TECHNOLOGIES.md
+CLAUDE.md
+AGENTS.md
