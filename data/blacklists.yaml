@@ -1,0 +1,59 @@
+# Blacklist sources (§4.7, T2.10). One prefix table per list, refreshed every
+# 12 h with an atomic swap. Every list counts toward the rating penalty;
+# category is for display only.
+#
+# format:   netset | spamhaus_json | sfs_zip
+# category: spam | attacks | fraud | anonymiser
+# licence:  terms URL or licence line from the source's own page / file
+#           header; copied into blacklist_source in P1 for attribution.
+sources:
+  - name: firehol_level1
+    url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
+    format: netset
+    category: attacks
+    licence: "Maintainer FireHOL (http://iplists.firehol.org/); aggregate of upstream lists, each under its own terms: https://github.com/firehol/blocklist-ipsets"
+  - name: firehol_abusers_1d
+    url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_abusers_1d.netset
+    format: netset
+    category: attacks
+    licence: "Maintainer FireHOL (http://iplists.firehol.org/); aggregate of upstream lists, each under its own terms: https://github.com/firehol/blocklist-ipsets"
+  - name: firehol_anonymous
+    url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_anonymous.netset
+    format: netset
+    category: anonymiser
+    licence: "Maintainer FireHOL (http://iplists.firehol.org/); aggregate of upstream lists, each under its own terms: https://github.com/firehol/blocklist-ipsets"
+  - name: firehol_proxies
+    url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_proxies.netset
+    format: netset
+    category: anonymiser
+    licence: "Maintainer FireHOL (http://iplists.firehol.org/); aggregate of upstream lists, each under its own terms: https://github.com/firehol/blocklist-ipsets"
+  - name: sslproxies_30d
+    url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/sslproxies_30d.ipset
+    format: netset
+    category: anonymiser
+    licence: "Maintainer Free Proxy List (http://free-proxy-list.net/, source http://www.sslproxies.org/), via FireHOL blocklist-ipsets"
+  - name: stopforumspam_1d
+    url: https://www.stopforumspam.com/downloads/listed_ip_1.zip
+    format: sfs_zip
+    category: spam
+    licence: https://www.stopforumspam.com/legal
+  - name: stopforumspam_30d
+    url: https://www.stopforumspam.com/downloads/listed_ip_30.zip
+    format: sfs_zip
+    category: spam
+    licence: https://www.stopforumspam.com/legal
+  - name: stopforumspam_365d
+    url: https://www.stopforumspam.com/downloads/listed_ip_365.zip
+    format: sfs_zip
+    category: spam
+    licence: https://www.stopforumspam.com/legal
+  - name: spamhaus_drop_v4
+    url: https://www.spamhaus.org/drop/drop_v4.json
+    format: spamhaus_json
+    category: spam
+    licence: https://www.spamhaus.org/blocklists/do-not-route-or-peer/
+  - name: spamhaus_drop_v6
+    url: https://www.spamhaus.org/drop/drop_v6.json
+    format: spamhaus_json
+    category: spam
+    licence: https://www.spamhaus.org/blocklists/do-not-route-or-peer/
