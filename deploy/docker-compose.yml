@@ -1,0 +1,62 @@
+# Local development stack (T4.1). P0 services only; api/worker/scheduler/web
+# join in P1. Secrets come from deploy/.env (git-ignored; copy .env.example).
+#   docker compose -f deploy/docker-compose.yml up -d
+#   docker compose -f deploy/docker-compose.yml --profile geoip up -d   # + GeoLite2 updates
+name: proxyprobe-dev
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-proxyprobe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-proxyprobe}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    # T2.9: AOF persistence, fsync every second.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  echo:
+    build: ..
+    command: ["echo"]
+    environment:
+      ECHO_ADDR: ":8080"
+    ports:
+      - "8080:8080"
+
+  # T2.10: weekly GeoLite2 City + ASN refresh into the geoip volume; the geo
+  # loader hot-swaps the files. Needs a free MaxMind account in deploy/.env.
+  geoipupdate:
+    image: ghcr.io/maxmind/geoipupdate
+    profiles: ["geoip"]
+    environment:
+      GEOIPUPDATE_ACCOUNT_ID: ${GEOIPUPDATE_ACCOUNT_ID:-}
+      GEOIPUPDATE_LICENSE_KEY: ${GEOIPUPDATE_LICENSE_KEY:-}
+      GEOIPUPDATE_EDITION_IDS: GeoLite2-City GeoLite2-ASN
+      GEOIPUPDATE_FREQUENCY: "168"
+    volumes:
+      - geoip:/usr/share/GeoIP
+
+volumes:
+  pgdata:
+  redisdata:
+  geoip:
