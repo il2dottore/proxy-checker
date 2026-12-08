@@ -76,9 +76,7 @@ services:
       proxytest: { ipv4_address: 172.31.72.24, ipv6_address: "fd00:7072::24" }
 
   blackhole:
-    image: alpine:3
-    # 9000 accepts and never answers; 9001 has no listener (refused).
-    command: ["sh", "-c", "apk add --no-cache socat >/dev/null && exec socat TCP-LISTEN:9000,fork,reuseaddr SYSTEM:'sleep 3600'"]
+    build: ./blackhole
     networks:
       proxytest: { ipv4_address: 172.31.72.30 }
 
@@ -95,7 +93,17 @@ services:
       - gocache:/root/.cache/go-build
       - gomod:/go/pkg/mod
     command: ["go", "test", "-tags", "integration", "-count=1", "-v", "./internal/dialer/"]
-    depends_on: [echo, caddy, gost, threeproxy, tinyproxy, dante, mitmproxy, blackhole]
+    # The integration tests also wait for every listener before running,
+    # so services that are slow to start cannot cause spurious failures.
+    depends_on:
+      blackhole: { condition: service_healthy }
+      echo: { condition: service_started }
+      caddy: { condition: service_started }
+      gost: { condition: service_started }
+      threeproxy: { condition: service_started }
+      tinyproxy: { condition: service_started }
+      dante: { condition: service_started }
+      mitmproxy: { condition: service_started }
     networks:
       proxytest: { ipv4_address: 172.31.72.99, ipv6_address: "fd00:7072::99" }
 

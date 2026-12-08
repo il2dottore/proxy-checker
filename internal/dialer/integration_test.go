@@ -24,6 +24,67 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestMain waits until every testenv listener accepts connections and
+// Caddy has written its root CA, so services that start slowly do not
+// make tests fail with conn_refused.
+func TestMain(m *testing.M) {
+	if os.Getenv("ECHO_V4") != "" {
+		if err := waitForTestenv(90 * time.Second); err != nil {
+			fmt.Fprintln(os.Stderr, "testenv not ready:", err)
+			os.Exit(1)
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func waitForTestenv(limit time.Duration) error {
+	// Every proxy is reached over IPv4; gost, echo and caddy over IPv6 too.
+	ports := map[string][]uint16{
+		"ECHO_V4":       {8080},
+		"ECHO_V6":       {8080},
+		"CADDY_V6":      {443},
+		"GOST_V4":       {8080, 8081, 8443, 1080, 1081, 1082},
+		"GOST_V6":       {8080, 8443, 1081},
+		"THREEPROXY_V4": {3128, 1080},
+		"TINYPROXY_V4":  {8888},
+		"DANTE_V4":      {1080},
+		"MITM_V4":       {8080},
+		"BLACKHOLE_V4":  {9000},
+	}
+	var targets []string
+	for key, ps := range ports {
+		if a := os.Getenv(key); a != "" {
+			for _, p := range ps {
+				targets = append(targets, net.JoinHostPort(a, strconv.Itoa(int(p))))
+			}
+		}
+	}
+	deadline := time.Now().Add(limit)
+	for _, addr := range targets {
+		for {
+			c, err := net.DialTimeout("tcp", addr, time.Second)
+			if err == nil {
+				c.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("%s: %w", addr, err)
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
+	for {
+		if _, err := os.Stat(caddyRootCA); err == nil {
+			return nil
+		} else if time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+const caddyRootCA = "/caddy/caddy/pki/authorities/local/root.crt"
+
 func envAddr(t *testing.T, key string) netip.Addr {
 	t.Helper()
 	v := os.Getenv(key)
@@ -178,7 +239,7 @@ func TestIntegrationProxyOverIPv6(t *testing.T) {
 func TestIntegrationH2Echo(t *testing.T) {
 	gost4, gost6 := envAddr(t, "GOST_V4"), envAddr(t, "GOST_V6")
 	caddy6 := envAddr(t, "CADDY_V6")
-	pem, err := os.ReadFile("/caddy/caddy/pki/authorities/local/root.crt")
+	pem, err := os.ReadFile(caddyRootCA)
 	require.NoError(t, err)
 	roots := x509.NewCertPool()
 	require.True(t, roots.AppendCertsFromPEM(pem))
