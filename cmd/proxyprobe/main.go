@@ -24,13 +24,15 @@ func main() {
 
 // run dispatches a sub-command and returns the process exit code.
 func run(args []string, stdout, stderr io.Writer) int {
-	_ = stdout
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	switch args[0] {
+	case "-h", "-help", "--help", "help":
+		fmt.Fprintln(stdout, usage)
+		return 0
 	case "echo":
 		return runEcho(log, stderr)
 	case "api", "worker", "scheduler", "judge":
