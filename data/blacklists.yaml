@@ -33,17 +33,17 @@ sources:
     category: anonymiser
     licence: "Maintainer Free Proxy List (http://free-proxy-list.net/, source http://www.sslproxies.org/), via FireHOL blocklist-ipsets"
   - name: stopforumspam_1d
-    url: https://www.stopforumspam.com/downloads/listed_ip_1.zip
+    url: https://www.stopforumspam.com/downloads/listed_ip_1_ipv46.zip
     format: sfs_zip
     category: spam
     licence: https://www.stopforumspam.com/legal
   - name: stopforumspam_30d
-    url: https://www.stopforumspam.com/downloads/listed_ip_30.zip
+    url: https://www.stopforumspam.com/downloads/listed_ip_30_ipv46.zip
     format: sfs_zip
     category: spam
     licence: https://www.stopforumspam.com/legal
   - name: stopforumspam_365d
-    url: https://www.stopforumspam.com/downloads/listed_ip_365.zip
+    url: https://www.stopforumspam.com/downloads/listed_ip_365_ipv46.zip
     format: sfs_zip
     category: spam
     licence: https://www.stopforumspam.com/legal
