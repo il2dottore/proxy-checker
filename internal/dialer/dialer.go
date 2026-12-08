@@ -1,5 +1,5 @@
 // Package dialer is the in-house, stdlib-only proxy dialer for HTTP, HTTPS,
-// SOCKS4, SOCKS4a and SOCKS5 proxies (T2.4). It never imports
+// SOCKS4, SOCKS4a and SOCKS5 proxies. It never imports
 // golang.org/x/net/proxy and never uses http.Transport.Proxy.
 package dialer
 
@@ -16,7 +16,7 @@ import (
 // Scheme is the proxy protocol.
 type Scheme uint8
 
-// Supported schemes (T2.4).
+// Supported schemes.
 const (
 	HTTP Scheme = iota + 1
 	HTTPS
@@ -51,11 +51,11 @@ type Proxy struct {
 	Password string
 }
 
-// Options tune a dial (T2.4).
+// Options tune a dial.
 type Options struct {
 	// ProxyTLS is the TLS config to an HTTPS proxy itself.
 	ProxyTLS *tls.Config
-	// NetDialer dials the proxy; its Control hook is the SSRF filter (P1, T2.3).
+	// NetDialer dials the proxy; its Control hook is the destination (SSRF) filter.
 	NetDialer *net.Dialer
 	// RemoteDNS sends hostnames to the proxy (SOCKS4a/5, CONNECT).
 	RemoteDNS bool
@@ -69,7 +69,7 @@ func DefaultOptions() Options {
 var errBadAddr = errors.New("dialer: bad destination address")
 
 // DialContext opens a raw tunnel to addr ("host:port" or "[v6]:port")
-// through p (T2.4). Every failure is a *Error. Every handshake step honours
+// through p. Every failure is a *Error. Every handshake step honours
 // ctx's deadline and cancellation.
 func DialContext(ctx context.Context, p Proxy, o Options, network, addr string) (net.Conn, error) {
 	switch network {
@@ -81,16 +81,16 @@ func DialContext(ctx context.Context, p Proxy, o Options, network, addr string) 
 	if err != nil {
 		return nil, newErr(p, StageConnect, CodeUnsupportedAddress, err)
 	}
-	// T2.6: SOCKS4 has no IPv6 address type; refuse before dialling the proxy.
+	// SOCKS4 has no IPv6 address type; refuse before dialling the proxy.
 	if p.Scheme == SOCKS4 || p.Scheme == SOCKS4A {
 		if a, err := netip.ParseAddr(host); err == nil && a.Unmap().Is6() {
 			return nil, newErr(p, StageConnect, CodeUnsupportedAddress, errors.New("dialer: IPv6 destination via SOCKS4"))
 		}
 	}
 	// RemoteDNS off: resolve here, keeping only the family the network asks
-	// for (and only IPv4 for SOCKS4, T2.6). The per-scheme code then sees an
-	// IP literal. Plain SOCKS4 cannot carry a hostname (T2.4 lists RemoteDNS
-	// for SOCKS4a/5 and CONNECT only), so it always resolves locally.
+	// for (and only IPv4 for SOCKS4). The per-scheme code then sees an
+	// IP literal. Plain SOCKS4 cannot carry a hostname (RemoteDNS applies to
+	// SOCKS4a/5 and CONNECT only), so it always resolves locally.
 	if _, err := netip.ParseAddr(host); err != nil && (!o.RemoteDNS || p.Scheme == SOCKS4) {
 		keep := familyFilter(network, p.Scheme == SOCKS4 || p.Scheme == SOCKS4A)
 		h, err := resolveFirst(ctx, o, host, keep)
@@ -150,7 +150,7 @@ func splitAddr(addr string) (string, uint16, error) {
 // aLongTimeAgo is a non-zero time in the past, used to interrupt blocked I/O.
 var aLongTimeAgo = time.Unix(1, 0)
 
-// guard ties conn's I/O to ctx (T2.4): the ctx deadline becomes the conn
+// guard ties conn's I/O to ctx: the ctx deadline becomes the conn
 // deadline, and cancellation sets a past deadline so blocked reads and writes
 // return at once. release undoes both; it reports an error if ctx ended
 // before release, in which case the handshake must be treated as failed even
@@ -191,7 +191,7 @@ func proxyHostname(p Proxy) string {
 
 // connectProxy dials the proxy over TCP and, for HTTPS proxies, runs the TLS
 // handshake to the proxy itself. The proxy's certificate is not verified by
-// default: the echo's certificate inside the tunnel is what matters (T2.4).
+// default: the echo's certificate inside the tunnel is what matters.
 func connectProxy(ctx context.Context, p Proxy, o Options) (net.Conn, error) {
 	nd := o.NetDialer
 	if nd == nil {
@@ -208,7 +208,7 @@ func connectProxy(ctx context.Context, p Proxy, o Options) (net.Conn, error) {
 	if o.ProxyTLS != nil {
 		cfg = o.ProxyTLS.Clone()
 	} else {
-		cfg = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // T2.4: the proxy's cert is not what we verify.
+		cfg = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // the proxy's cert is not what we verify.
 	}
 	if cfg.ServerName == "" {
 		cfg.ServerName = proxyHostname(p)
@@ -266,7 +266,7 @@ func handshake(ctx context.Context, p Proxy, conn net.Conn, fn func() (Stage, Co
 }
 
 // replyError is a protocol-level failure read from a proxy reply; it carries
-// its §4.3 code.
+// its error code.
 type replyError struct {
 	code Code
 	msg  string

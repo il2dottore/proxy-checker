@@ -44,8 +44,8 @@ func TestSOCKS4aHostname(t *testing.T) {
 }
 
 // TestSOCKS4HostnameResolvesLocally: plain SOCKS4 servers cannot take a
-// hostname, so Scheme SOCKS4 resolves locally even with RemoteDNS on (T2.4
-// lists RemoteDNS for SOCKS4a/5 and CONNECT only).
+// hostname, so Scheme SOCKS4 resolves locally even with RemoteDNS on
+// (RemoteDNS applies to SOCKS4a/5 and CONNECT only).
 func TestSOCKS4HostnameResolvesLocally(t *testing.T) {
 	want := []byte{0x04, 0x01, 0x00, 0x50, 0x7F, 0x00, 0x00, 0x01, 0x00}
 	ap, got := scripted(t, want, s4ok)

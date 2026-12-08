@@ -3,3 +3,11 @@
 .env
 testenv/.data/
 .superpowers/
+
+# Agent/planning docs: local only, never committed.
+/plans/
+/SPECIFICATION.md
+/TECHNOLOGIES.md
+CLAUDE.md
+AGENTS.md
+.claude/

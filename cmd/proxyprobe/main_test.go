@@ -23,7 +23,7 @@ func TestRunStubs(t *testing.T) {
 		t.Run(cmd, func(t *testing.T) {
 			var out, errb bytes.Buffer
 			assert.Equal(t, 2, run([]string{cmd}, &out, &errb))
-			assert.Contains(t, errb.String(), "not implemented in P0")
+			assert.Contains(t, errb.String(), "not implemented yet")
 		})
 	}
 }

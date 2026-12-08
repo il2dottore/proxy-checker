@@ -1,4 +1,4 @@
-// Command proxyprobe is the single ProxyProbe binary (T1, T6).
+// Command proxyprobe is the single ProxyProbe binary.
 package main
 
 import (
@@ -42,11 +42,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func notImplemented(stderr io.Writer, cmd string) int {
-	fmt.Fprintf(stderr, "%s: not implemented in P0\n", cmd)
+	fmt.Fprintf(stderr, "%s: not implemented yet\n", cmd)
 	return 2
 }
 
-// runEcho serves the echo endpoint (T2.8) until SIGINT/SIGTERM.
+// runEcho serves the echo endpoint until SIGINT/SIGTERM.
 func runEcho(log *slog.Logger, _ io.Writer) int {
 	cfg, err := config.Load()
 	if err != nil {

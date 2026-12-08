@@ -9,10 +9,10 @@ import (
 	"os"
 )
 
-// Code is one of the §4.3 error codes.
+// Code is a proxy check error code.
 type Code string
 
-// §4.3 error codes.
+// Error codes.
 const (
 	CodeTimeout            Code = "timeout"
 	CodeConnRefused        Code = "conn_refused"
@@ -25,10 +25,10 @@ const (
 	CodeConnError          Code = "conn_error"
 )
 
-// Stage is the handshake step an Error happened in (T2.4).
+// Stage is the handshake step an Error happened in.
 type Stage string
 
-// Handshake stages (T2.4).
+// Handshake stages.
 const (
 	StageDial     Stage = "dial"
 	StageTLS      Stage = "tls"
@@ -37,11 +37,10 @@ const (
 	StageConnect  Stage = "connect"
 )
 
-// Error is the typed error every DialContext failure returns (T2.4).
+// Error is the typed error every DialContext failure returns.
 //
 // Error() is built only from Scheme, Stage and Code, so credentials, proxy
-// addresses and raw library text never reach a log line through it (§4.3,
-// §8). Err keeps the cause for errors.Is/As; never show it to users.
+// addresses and raw library text never reach a log line through it. Err keeps the cause for errors.Is/As; never show it to users.
 type Error struct {
 	Scheme Scheme
 	Stage  Stage
@@ -60,7 +59,7 @@ func newErr(p Proxy, st Stage, code Code, err error) *Error {
 	return &Error{Scheme: p.Scheme, Stage: st, Code: code, Err: err}
 }
 
-// classify maps a Go error to a §4.3 code (T2.3). The context is checked
+// classify maps a Go error to an error code. The context is checked
 // first: a cancelled check is a conn_error, an expired one a timeout.
 func classify(ctx context.Context, err error) Code {
 	if ctx != nil {

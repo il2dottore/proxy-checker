@@ -12,7 +12,7 @@ type Hit struct {
 	Category string
 }
 
-// Result is a blacklist lookup (§4.7). LimitedData is always true for IPv6:
+// Result is a blacklist lookup. LimitedData is always true for IPv6:
 // few lists cover IPv6, so no hits never means "clean".
 type Result struct {
 	IP          netip.Addr
@@ -55,7 +55,7 @@ func newList(src Source, ps []netip.Prefix) list {
 
 // Lookup checks ip against every list. IPv4-mapped addresses are unmapped
 // first. An IPv6 address matches a list when the list holds the address or
-// anything inside its /64 (§4.7).
+// anything inside its /64.
 func (s *Set) Lookup(ip netip.Addr) Result {
 	ip = ip.Unmap().WithZone("")
 	res := Result{IP: ip, Hits: []Hit{}}

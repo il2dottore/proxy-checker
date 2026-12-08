@@ -1,4 +1,4 @@
-# Test-proxy environment (T5, §9 P0): real proxies on an IPv4 + IPv6 network,
+# Test-proxy environment: real proxies on an IPv4 + IPv6 network,
 # no public proxies. Run:
 #   docker compose -f testenv/compose.yaml up -d --build
 #   docker compose -f testenv/compose.yaml run --rm tester

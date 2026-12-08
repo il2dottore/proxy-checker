@@ -1,4 +1,4 @@
-# Test echo front (T5): Caddy's internal CA, HTTP/1.1 + HTTP/2, X-Forwarded-For
+# Test echo front: Caddy's internal CA, HTTP/1.1 + HTTP/2, X-Forwarded-For
 # set to the real client, forwarded to echo over IPv4 from 172.31.72.11 (the
 # address echo trusts).
 {

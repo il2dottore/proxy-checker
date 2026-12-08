@@ -24,7 +24,7 @@ var (
 	errNoEntries = errors.New("blacklist: no entries parsed")
 )
 
-// SourceStatus feeds the blacklist_source table in P1.
+// SourceStatus feeds the blacklist_source table.
 type SourceStatus struct {
 	Name         string
 	LastSyncedAt time.Time
@@ -32,8 +32,8 @@ type SourceStatus struct {
 	LastError    string
 }
 
-// Refresher downloads every source and swaps in a new Set atomically
-// (§4.7, T2.10). A source that fails keeps its previous table.
+// Refresher downloads every source and swaps in a new Set atomically.
+// A source that fails keeps its previous table.
 type Refresher struct {
 	srcs   []Source
 	client *http.Client

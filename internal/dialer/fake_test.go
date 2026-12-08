@@ -21,7 +21,7 @@ import (
 )
 
 // fakeProxy starts a loopback listener whose script runs once per accepted
-// connection (T5: in-process fake servers). The connection is closed when the
+// connection (in-process fake server). The connection is closed when the
 // script returns.
 func fakeProxy(t *testing.T, script func(c net.Conn)) netip.AddrPort {
 	t.Helper()

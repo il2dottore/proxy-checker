@@ -1,4 +1,4 @@
-# CI (T4.4): lint + unit tests on every push and PR, integration tests in the
+# CI: lint + unit tests on every push and PR, integration tests in the
 # testenv proxy network, multi-arch image pushed to GHCR only from main.
 name: ci
 

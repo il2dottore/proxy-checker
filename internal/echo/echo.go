@@ -1,4 +1,4 @@
-// Package echo serves the exit-IP echo endpoint (T2.8): {"ip":"<client ip>"}.
+// Package echo serves the exit-IP echo endpoint: {"ip":"<client ip>"}.
 package echo
 
 import (
@@ -27,8 +27,8 @@ func ParsePrefixes(ss []string) ([]netip.Prefix, error) {
 }
 
 // Handler answers GET / and HEAD / with the client IP as JSON. The IP is the
-// connection's peer address, unmapped (T2.6); only when that peer is in
-// trusted (Caddy, T2.8) is the rightmost X-Forwarded-For entry used instead,
+// connection's peer address, unmapped; only when that peer is in
+// trusted (Caddy) is the rightmost X-Forwarded-For entry used instead,
 // so an untrusted client cannot spoof its address.
 func Handler(trusted []netip.Prefix) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

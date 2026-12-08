@@ -1,6 +1,5 @@
 // Package geo looks up country, region, city and ASN in the GeoLite2 City and
-// ASN databases, hot-swapping them when geoipupdate replaces the files
-// (T2.10, §6.4 "geo").
+// ASN databases, hot-swapping them when geoipupdate replaces the files.
 package geo
 
 import (
@@ -16,7 +15,7 @@ import (
 	"github.com/oschwald/maxminddb-golang/v2"
 )
 
-// Info is the geo/ASN data for one IP (§6.4 "geo"). Zero when unknown.
+// Info is the geo/ASN data for one IP. Zero when unknown.
 type Info struct {
 	CountryCode string
 	Country     string
@@ -158,7 +157,7 @@ func (d *DB) Lookup(ip netip.Addr) Info {
 }
 
 // Watch reloads the databases whenever either file's mtime changes, checking
-// every `every`, until ctx ends (T2.10: geoipupdate replaces them weekly).
+// every `every`, until ctx ends (geoipupdate replaces them weekly).
 func (d *DB) Watch(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()

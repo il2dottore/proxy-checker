@@ -1,6 +1,6 @@
 //go:build integration
 
-// Integration tests against real proxies in testenv/compose.yaml (T5, §9 P0).
+// Integration tests against real proxies in testenv/compose.yaml.
 // They run in the tester container; addresses come from env vars.
 package dialer
 

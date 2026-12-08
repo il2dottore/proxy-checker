@@ -12,7 +12,7 @@ import (
 	"strconv"
 )
 
-// maxConnectHeader caps the CONNECT response header (T2.4).
+// maxConnectHeader caps the CONNECT response header.
 const maxConnectHeader = 8192
 
 var (
@@ -37,7 +37,7 @@ func resolveFirst(ctx context.Context, o Options, host string, keep func(netip.A
 }
 
 // dialHTTP tunnels through an HTTP or HTTPS proxy with CONNECT
-// (RFC 9110 §9.3.6, T2.4).
+// (RFC 9110 §9.3.6).
 func dialHTTP(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
 	conn, err := connectProxy(ctx, p, o)
 	if err != nil {
@@ -82,7 +82,7 @@ func statusErr(status int) error {
 	return errors.New("dialer: CONNECT status " + strconv.Itoa(status))
 }
 
-// statusCode maps a non-2xx CONNECT status to a §4.3 code.
+// statusCode maps a non-2xx CONNECT status to an error code.
 func statusCode(status int, withCreds bool) Code {
 	switch {
 	case status >= 200 && status < 300:
@@ -98,7 +98,7 @@ func statusCode(status int, withCreds bool) Code {
 }
 
 // readConnectResponse reads a CONNECT response header and returns its status
-// code. It never reads more than maxConnectHeader bytes of header (T2.4) and
+// code. It never reads more than maxConnectHeader bytes of header and
 // fails on the status line before reading further. Bytes after the header
 // stay in r.
 func readConnectResponse(r *bufio.Reader) (int, error) {
@@ -153,7 +153,7 @@ func parseStatusLine(l []byte) (int, error) {
 }
 
 // bufferedConn serves bytes the proxy sent after the CONNECT header before
-// reading from the connection again (T2.4).
+// reading from the connection again.
 type bufferedConn struct {
 	net.Conn
 	r *bufio.Reader

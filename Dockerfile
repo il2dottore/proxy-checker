@@ -1,4 +1,4 @@
-# Single ProxyProbe image (T1, T4.4): every sub-command, distroless, non-root.
+# Single ProxyProbe image: every sub-command, distroless, non-root.
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src

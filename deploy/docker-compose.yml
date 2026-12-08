@@ -1,5 +1,4 @@
-# Local development stack (T4.1). P0 services only; api/worker/scheduler/web
-# join in P1. Secrets come from deploy/.env (git-ignored; copy .env.example).
+# Local development stack. Secrets come from deploy/.env (git-ignored; copy .env.example).
 #   docker compose -f deploy/docker-compose.yml up -d
 #   docker compose -f deploy/docker-compose.yml --profile geoip up -d   # + GeoLite2 updates
 name: proxyprobe-dev
@@ -23,7 +22,7 @@ services:
 
   redis:
     image: redis:7
-    # T2.9: AOF persistence, fsync every second.
+    # AOF persistence, fsync every second.
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
@@ -43,7 +42,7 @@ services:
     ports:
       - "8080:8080"
 
-  # T2.10: weekly GeoLite2 City + ASN refresh into the geoip volume; the geo
+  # Weekly GeoLite2 City + ASN refresh into the geoip volume; the geo
   # loader hot-swaps the files. Needs a free MaxMind account in deploy/.env.
   geoipupdate:
     image: ghcr.io/maxmind/geoipupdate

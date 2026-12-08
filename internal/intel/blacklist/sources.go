@@ -1,5 +1,5 @@
 // Package blacklist syncs open IP blacklists into one in-memory prefix table
-// per list and looks IPs up in them (§4.7, T2.10).
+// per list and looks IPs up in them.
 package blacklist
 
 import (
@@ -16,8 +16,8 @@ type Source struct {
 	Name     string `yaml:"name"`
 	URL      string `yaml:"url"`
 	Format   string `yaml:"format"`   // netset | spamhaus_json | sfs_zip
-	Category string `yaml:"category"` // spam | attacks | fraud | anonymiser (§4.7)
-	Licence  string `yaml:"licence"`  // terms URL or licence line (T2.10)
+	Category string `yaml:"category"` // spam | attacks | fraud | anonymiser
+	Licence  string `yaml:"licence"`  // terms URL or licence line
 }
 
 var (

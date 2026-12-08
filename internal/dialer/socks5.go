@@ -21,7 +21,7 @@ const (
 )
 
 // dialSOCKS5 tunnels through a SOCKS5 proxy: greeting, optional RFC 1929
-// user/pass auth, then CONNECT with ATYP 1, 3 or 4 (T2.4).
+// user/pass auth, then CONNECT with ATYP 1, 3 or 4.
 func dialSOCKS5(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
 	withCreds := p.Username != "" // same rule as Proxy-Authorization in http.go
 	if len(p.Username) > 255 || len(p.Password) > 255 {

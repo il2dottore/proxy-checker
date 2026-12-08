@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// dialSOCKS4 tunnels through a SOCKS4 or SOCKS4a proxy (T2.4). An IPv4
+// dialSOCKS4 tunnels through a SOCKS4 or SOCKS4a proxy. An IPv4
 // destination uses the SOCKS4 form; a hostname reaches here only for SOCKS4A
 // with RemoteDNS and uses the 4a form (DSTIP 0.0.0.1 + hostname). Scheme
 // SOCKS4 hostnames are resolved to IPv4 in DialContext.

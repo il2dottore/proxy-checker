@@ -1,7 +1,7 @@
-# Echo host, VPS C (T2.8, T4.1). Caddy terminates TLS (Let's Encrypt) and
+# Echo host. Caddy terminates TLS (Let's Encrypt) and
 # serves HTTP/1.1 + HTTP/2 by default.
 #
-# DNS decides the address family per name (T2.6):
+# DNS decides the address family per name:
 #   echo.<domain>     A + AAAA
 #   v4.echo.<domain>  A only
 #   v6.echo.<domain>  AAAA only

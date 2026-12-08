@@ -1,4 +1,4 @@
-# Echo host, VPS C (T2.8, T4.1). Needs native IPv6 and A + AAAA records.
+# Echo host. Needs native IPv6 and A + AAAA records.
 # Usage: DOMAIN=example.org docker compose up -d
 #
 # Both services use host networking: with published ports, Docker's userland

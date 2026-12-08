@@ -1,11 +1,11 @@
-# Blacklist sources (§4.7, T2.10). One prefix table per list, refreshed every
+# Blacklist sources. One prefix table per list, refreshed every
 # 12 h with an atomic swap. Every list counts toward the rating penalty;
 # category is for display only.
 #
 # format:   netset | spamhaus_json | sfs_zip
 # category: spam | attacks | fraud | anonymiser
 # licence:  terms URL or licence line from the source's own page / file
-#           header; copied into blacklist_source in P1 for attribution.
+#           header; copied into blacklist_source for attribution.
 sources:
   - name: firehol_level1
     url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
