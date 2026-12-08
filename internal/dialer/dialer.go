@@ -87,6 +87,20 @@ func DialContext(ctx context.Context, p Proxy, o Options, network, addr string) 
 			return nil, newErr(p, StageConnect, CodeUnsupportedAddress, errors.New("dialer: IPv6 destination via SOCKS4"))
 		}
 	}
+	// RemoteDNS off: resolve here, keeping only the family the network asks
+	// for (and only IPv4 for SOCKS4, T2.6). The per-scheme code then sees an
+	// IP literal.
+	if _, err := netip.ParseAddr(host); err != nil && !o.RemoteDNS {
+		keep := familyFilter(network, p.Scheme == SOCKS4 || p.Scheme == SOCKS4A)
+		h, err := destHost(ctx, o, host, keep)
+		switch {
+		case errors.Is(err, errNoAddress):
+			return nil, newErr(p, StageConnect, CodeUnsupportedAddress, err)
+		case err != nil:
+			return nil, newErr(p, StageConnect, classify(ctx, err), err)
+		}
+		host = h
+	}
 	switch p.Scheme {
 	case HTTP, HTTPS:
 		return dialHTTP(ctx, p, o, host, port)
@@ -96,6 +110,20 @@ func DialContext(ctx context.Context, p Proxy, o Options, network, addr string) 
 		return dialSOCKS5(ctx, p, o, host, port)
 	}
 	return nil, newErr(p, StageDial, CodeConnError, errors.New("dialer: unknown scheme"))
+}
+
+// familyFilter keeps addresses of the family network names (tcp4/tcp6);
+// v4Only restricts to IPv4 whatever the network.
+func familyFilter(network string, v4Only bool) func(netip.Addr) bool {
+	return func(a netip.Addr) bool {
+		switch {
+		case v4Only || network == "tcp4":
+			return a.Is4()
+		case network == "tcp6":
+			return a.Is6()
+		}
+		return true
+	}
 }
 
 // splitAddr splits "host:port" and validates the port.

@@ -21,8 +21,8 @@ var (
 	errNoAddress      = errors.New("dialer: destination has no usable address")
 )
 
-// destHost returns the host to put on the wire: the hostname itself with
-// RemoteDNS, else the first locally resolved address (filtered by keep).
+// destHost returns the host to put on the wire: the host itself when it is an
+// IP or RemoteDNS is on, else the first locally resolved address kept by keep.
 func destHost(ctx context.Context, o Options, host string, keep func(netip.Addr) bool) (string, error) {
 	if _, err := netip.ParseAddr(host); err == nil || o.RemoteDNS {
 		return host, nil
@@ -42,15 +42,11 @@ func destHost(ctx context.Context, o Options, host string, keep func(netip.Addr)
 // dialHTTP tunnels through an HTTP or HTTPS proxy with CONNECT
 // (RFC 9110 §9.3.6, T2.4).
 func dialHTTP(ctx context.Context, p Proxy, o Options, host string, port uint16) (net.Conn, error) {
-	h, err := destHost(ctx, o, host, nil)
-	if err != nil {
-		return nil, newErr(p, StageConnect, CodeConnError, err)
-	}
 	conn, err := connectProxy(ctx, p, o)
 	if err != nil {
 		return nil, err
 	}
-	target := net.JoinHostPort(h, strconv.Itoa(int(port)))
+	target := net.JoinHostPort(host, strconv.Itoa(int(port)))
 	var req bytes.Buffer
 	req.WriteString("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n")
 	if p.Username != "" {

@@ -1,0 +1,7 @@
+.git
+.superpowers
+.claude
+bin
+testenv/.data
+deploy/.env
+*.mmdb

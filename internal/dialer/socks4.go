@@ -24,19 +24,10 @@ func dialSOCKS4(ctx context.Context, p Proxy, o Options, host string, port uint1
 	var ip4 [4]byte
 	var hostname string
 	if a, err := netip.ParseAddr(host); err == nil {
-		ip4 = a.Unmap().As4() // IPv6 refused in DialContext
-	} else if o.RemoteDNS {
-		hostname = host
-		ip4 = [4]byte{0, 0, 0, 1}
+		ip4 = a.Unmap().As4() // IPv6 refused in DialContext; local DNS resolved there
 	} else {
-		h, err := destHost(ctx, o, host, func(a netip.Addr) bool { return a.Is4() })
-		switch {
-		case errors.Is(err, errNoAddress):
-			return nil, newErr(p, StageConnect, CodeUnsupportedAddress, err)
-		case err != nil:
-			return nil, newErr(p, StageConnect, CodeConnError, err)
-		}
-		ip4 = netip.MustParseAddr(h).As4()
+		hostname = host // RemoteDNS: SOCKS4a form
+		ip4 = [4]byte{0, 0, 0, 1}
 	}
 	req = append(req, ip4[:]...)
 	req = append(req, p.Username...)

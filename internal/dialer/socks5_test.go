@@ -104,7 +104,7 @@ func TestSOCKS5LocalDNS(t *testing.T) {
 	p, res := s5proxy(t, "", "", step{greetNoAuth, []byte{0x05, 0x00}}, step{req, repOK})
 	o := DefaultOptions()
 	o.RemoteDNS = false
-	c, err := DialContext(testCtx(t), p, o, "tcp", "localhost:80")
+	c, err := DialContext(testCtx(t), p, o, "tcp4", "localhost:80")
 	require.NoError(t, err)
 	defer c.Close()
 	requireSteps(t, res)

@@ -1,0 +1,14 @@
+# Test echo front (T5): Caddy's internal CA, HTTP/1.1 + HTTP/2, X-Forwarded-For
+# set to the real client, forwarded to echo over IPv4 from 172.31.72.11 (the
+# address echo trusts).
+{
+	local_certs
+	skip_install_trust
+	auto_https disable_redirects
+	admin off
+}
+
+https://echo.test:443 {
+	tls internal
+	reverse_proxy 172.31.72.10:8080
+}

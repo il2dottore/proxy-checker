@@ -27,14 +27,7 @@ func dialSOCKS5(ctx context.Context, p Proxy, o Options, host string, port uint1
 	if len(p.Username) > 255 || len(p.Password) > 255 {
 		return nil, newErr(p, StageAuth, CodeAuthFailed, errors.New("dialer: SOCKS5 username or password over 255 bytes"))
 	}
-	req, err := socks5Request(ctx, o, host, port)
-	if err != nil {
-		code := CodeConnError
-		if errors.Is(err, errNoAddress) {
-			code = CodeUnsupportedAddress
-		}
-		return nil, newErr(p, StageConnect, code, err)
-	}
+	req := socks5Request(host, port)
 
 	conn, err := connectProxy(ctx, p, o)
 	if err != nil {
@@ -79,13 +72,9 @@ func dialSOCKS5(ctx context.Context, p Proxy, o Options, host string, port uint1
 	return conn, nil
 }
 
-// socks5Request builds the CONNECT request.
-func socks5Request(ctx context.Context, o Options, host string, port uint16) ([]byte, error) {
+// socks5Request builds the CONNECT request: ATYP 1 or 4 for an IP, else 3.
+func socks5Request(h string, port uint16) []byte {
 	req := []byte{socks5Version, 0x01, 0x00}
-	h, err := destHost(ctx, o, host, nil)
-	if err != nil {
-		return nil, err
-	}
 	if a, err := netip.ParseAddr(h); err == nil {
 		a = a.Unmap()
 		if a.Is4() {
@@ -99,7 +88,7 @@ func socks5Request(ctx context.Context, o Options, host string, port uint16) ([]
 		req = append(req, atypDomain, byte(len(h))) //nolint:gosec // len ≤ 255 checked in DialContext
 		req = append(req, h...)
 	}
-	return binary.BigEndian.AppendUint16(req, port), nil
+	return binary.BigEndian.AppendUint16(req, port)
 }
 
 // socks5Auth runs RFC 1929 username/password auth. Every failure is
