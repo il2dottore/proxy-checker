@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/netip"
 	"strings"
+
+	"proxyprobe/internal/intel/netparse"
 )
 
 // parseNetset reads one IP or CIDR per line; '#' and ';' start comments;
@@ -26,31 +28,11 @@ func parseNetset(r io.Reader) ([]netip.Prefix, error) {
 		if len(f) == 0 {
 			continue
 		}
-		if p, ok := parsePrefix(f[0]); ok {
+		if p, ok := netparse.Prefix(f[0]); ok {
 			out = append(out, p)
 		}
 	}
 	return out, sc.Err()
-}
-
-// parsePrefix parses "1.2.3.4" or "10.0.0.0/8", unmapping IPv4-mapped IPv6.
-func parsePrefix(s string) (netip.Prefix, bool) {
-	if strings.IndexByte(s, '/') >= 0 {
-		p, err := netip.ParsePrefix(s)
-		if err != nil {
-			return netip.Prefix{}, false
-		}
-		if a := p.Addr(); a.Is4In6() && p.Bits() >= 96 {
-			p = netip.PrefixFrom(a.Unmap(), p.Bits()-96)
-		}
-		return p.Masked(), true
-	}
-	a, err := netip.ParseAddr(s)
-	if err != nil || a.Zone() != "" {
-		return netip.Prefix{}, false
-	}
-	a = a.Unmap()
-	return netip.PrefixFrom(a, a.BitLen()), true
 }
 
 // parseSpamhausJSON reads Spamhaus DROP NDJSON; lines without "cidr" (the
@@ -66,7 +48,7 @@ func parseSpamhausJSON(r io.Reader) ([]netip.Prefix, error) {
 		if json.Unmarshal(sc.Bytes(), &rec) != nil || rec.CIDR == "" {
 			continue
 		}
-		if p, ok := parsePrefix(rec.CIDR); ok {
+		if p, ok := netparse.Prefix(rec.CIDR); ok {
 			out = append(out, p)
 		}
 	}

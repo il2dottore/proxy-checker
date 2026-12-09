@@ -6,9 +6,8 @@
 # or bgp.he.net, and skip ASNs shared with fixed-line broadband, because
 # their home customers would be mislabelled mobile.
 asns:
-  - {asn: 21928, name: "T-Mobile USA"}
-  - {asn: 22394, name: "Verizon Wireless"}
-  - {asn: 20057, name: "AT&T Mobility"}
-  - {asn: 55836, name: "Reliance Jio"}
-  - {asn: 23693, name: "Telkomsel"}
-  - {asn: 38266, name: "Vodafone Idea"}
+  - {asn: 21928, name: "T-Mobile USA"}  # unverified
+  - {asn: 22394, name: "Verizon Wireless"}  # unverified
+  - {asn: 55836, name: "Reliance Jio"}  # unverified
+  - {asn: 23693, name: "Telkomsel"}  # unverified
+  - {asn: 38266, name: "Vodafone Idea"}  # unverified

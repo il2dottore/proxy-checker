@@ -3,20 +3,20 @@
 #
 # To add a provider, append `- {asn: <number>, name: "<provider>"}` below.
 asns:
-  - {asn: 16509, name: "Amazon"}
-  - {asn: 14618, name: "Amazon"}
-  - {asn: 15169, name: "Google"}
-  - {asn: 396982, name: "Google Cloud"}
-  - {asn: 8075, name: "Microsoft"}
-  - {asn: 16276, name: "OVH"}
-  - {asn: 24940, name: "Hetzner"}
-  - {asn: 14061, name: "DigitalOcean"}
-  - {asn: 63949, name: "Linode / Akamai"}
-  - {asn: 20473, name: "Vultr"}
-  - {asn: 51167, name: "Contabo"}
-  - {asn: 31898, name: "Oracle"}
-  - {asn: 45102, name: "Alibaba"}
-  - {asn: 132203, name: "Tencent"}
-  - {asn: 12876, name: "Scaleway"}
-  - {asn: 60781, name: "Leaseweb"}
-  - {asn: 9009, name: "M247"}
+  - {asn: 16509, name: "Amazon"}  # unverified
+  - {asn: 14618, name: "Amazon"}  # unverified
+  - {asn: 15169, name: "Google"}  # unverified
+  - {asn: 396982, name: "Google Cloud"}  # unverified
+  - {asn: 8075, name: "Microsoft"}  # unverified
+  - {asn: 16276, name: "OVH"}  # unverified
+  - {asn: 24940, name: "Hetzner"}  # unverified
+  - {asn: 14061, name: "DigitalOcean"}  # unverified
+  - {asn: 63949, name: "Linode / Akamai"}  # unverified
+  - {asn: 20473, name: "Vultr"}  # unverified
+  - {asn: 51167, name: "Contabo"}  # unverified
+  - {asn: 31898, name: "Oracle"}  # unverified
+  - {asn: 45102, name: "Alibaba"}  # unverified
+  - {asn: 132203, name: "Tencent"}  # unverified
+  - {asn: 12876, name: "Scaleway"}  # unverified
+  - {asn: 60781, name: "Leaseweb"}  # unverified
+  - {asn: 9009, name: "M247"}  # unverified

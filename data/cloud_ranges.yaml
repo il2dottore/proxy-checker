@@ -10,24 +10,24 @@ sources:
   - name: aws
     url: https://ip-ranges.amazonaws.com/ip-ranges.json
     format: aws_json
-    licence: "Published by AWS for public use: https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html"
+    licence: "Published by AWS for public use: https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html"  # unverified
   - name: gcp
     url: https://www.gstatic.com/ipranges/cloud.json
     format: gcp_json
-    licence: "Published by Google Cloud for public use: https://cloud.google.com/compute/docs/faq#find_ip_range"
+    licence: "Published by Google Cloud for public use: https://cloud.google.com/compute/docs/faq#find_ip_range"  # unverified
   - name: oracle
     url: https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json
     format: oracle_json
-    licence: "Published by Oracle Cloud Infrastructure for public use: https://docs.oracle.com/en-us/iaas/Content/General/Concepts/addressranges.htm"
+    licence: "Published by Oracle Cloud Infrastructure for public use: https://docs.oracle.com/en-us/iaas/Content/General/Concepts/addressranges.htm"  # unverified
   - name: digitalocean
     url: https://digitalocean.com/geo/google.csv
     format: csv_first_col
-    licence: "Published by DigitalOcean as its geofeed (RFC 8805) for public use: https://www.digitalocean.com/geo/google.csv"
+    licence: "Published by DigitalOcean as its geofeed (RFC 8805) for public use: https://www.digitalocean.com/geo/google.csv"  # unverified
   - name: cloudflare_v4
     url: https://www.cloudflare.com/ips-v4
     format: netset
-    licence: "Published by Cloudflare for public use: https://www.cloudflare.com/ips/"
+    licence: "Published by Cloudflare for public use: https://www.cloudflare.com/ips/"  # unverified
   - name: cloudflare_v6
     url: https://www.cloudflare.com/ips-v6
     format: netset
-    licence: "Published by Cloudflare for public use: https://www.cloudflare.com/ips/"
+    licence: "Published by Cloudflare for public use: https://www.cloudflare.com/ips/"  # unverified
