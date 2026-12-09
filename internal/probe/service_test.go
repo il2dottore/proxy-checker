@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,9 +33,9 @@ func serviceRun(t *testing.T, h http.Handler, path string) ServiceResult {
 }
 
 func TestServiceMarkerFound(t *testing.T) {
-	var ua, al string
+	var hdr http.Header
 	r := serviceRun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ua, al = r.UserAgent(), r.Header.Get("Accept-Language")
+		hdr = r.Header.Clone()
 		_, _ = w.Write([]byte("<html>" + testMarker + "</html>"))
 	}), "/")
 	require.True(t, r.OK)
@@ -42,8 +44,10 @@ func TestServiceMarkerFound(t *testing.T) {
 	require.Equal(t, "svc", r.Code)
 	require.Equal(t, 200, r.Status)
 	require.Equal(t, "HTTP/1.1", r.HTTPVersion)
-	require.Contains(t, ua, "Chrome")
-	require.Equal(t, "en-US,en;q=0.9", al)
+	require.Contains(t, hdr.Get("User-Agent"), "Chrome")
+	require.Contains(t, hdr.Get("Accept"), "text/html")
+	require.Equal(t, "en-US,en;q=0.9", hdr.Get("Accept-Language"))
+	require.Equal(t, "gzip", hdr.Get("Accept-Encoding"))
 }
 
 func TestServiceMarkerMissing(t *testing.T) {
@@ -107,7 +111,11 @@ func TestServiceRedirects(t *testing.T) {
 }
 
 func TestServiceGzip(t *testing.T) {
-	r := serviceRun(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	r := serviceRun(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !strings.Contains(req.Header.Get("Accept-Encoding"), "gzip") {
+			_, _ = w.Write([]byte("plain, no marker"))
+			return
+		}
 		w.Header().Set("Content-Encoding", "gzip")
 		zw := gzip.NewWriter(w)
 		_, _ = zw.Write([]byte("<html>" + testMarker + "</html>"))
@@ -117,16 +125,38 @@ func TestServiceGzip(t *testing.T) {
 	require.Equal(t, len("<html>"+testMarker+"</html>"), r.BytesRead)
 }
 
+// A marker straddling the 2048-byte read chunk must still be found; the
+// server flushes between the halves so they arrive in separate reads.
+func TestServiceMarkerSplitAcrossReads(t *testing.T) {
+	r := serviceRun(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("a", 2040) + testMarker[:8]))
+		w.(http.Flusher).Flush()
+		time.Sleep(50 * time.Millisecond)
+		_, _ = w.Write([]byte(testMarker[8:]))
+	}), "/")
+	require.True(t, r.OK)
+	require.Equal(t, 2040+len(testMarker), r.BytesRead)
+}
+
 func TestServiceTransportError(t *testing.T) {
 	srv := newEcho(t, false)
 	env := newEnv(t, srv)
-	dead := target(newConnectProxy(t), dialer.SOCKS5) // wrong protocol for the proxy
+	// A proxy address nothing listens on: connection refused.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := netip.MustParseAddrPort(ln.Addr().String())
+	require.NoError(t, ln.Close())
+	dead := target(addr, dialer.HTTP)
 	svc := pg.ServiceTarget{Code: "svc", ProbeURL: srv.URL, Marker: "x"}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	r := env.ProbeService(ctx, dead, svc, false, nil)
 	require.False(t, r.OK)
+	require.Equal(t, 0, r.Status)
+	require.Equal(t, 0, r.BytesRead)
 	require.NotNil(t, r.Err)
+	require.Equal(t, string(dialer.CodeConnRefused), r.Err.Code)
+	require.Equal(t, ErrorFor(dialer.CodeConnRefused).Text, r.Err.Text)
 }
 
 type countThrottle struct{ keys []string }
