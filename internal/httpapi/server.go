@@ -31,6 +31,11 @@ const BaseURL = "/api/v1"
 // DefaultHeartbeat is how often an idle stream sends a heartbeat line.
 const DefaultHeartbeat = 15 * time.Second
 
+// DefaultStreamWriteTimeout is how long one batch of stream writes may take.
+// The server has no write timeout, so without it a client that stops
+// reading would hold its stream until the check expires.
+const DefaultStreamWriteTimeout = 30 * time.Second
+
 // Catalog lists the enabled services in display order.
 type Catalog interface {
 	Enabled(ctx context.Context) ([]pg.ServiceTarget, error)
@@ -63,6 +68,8 @@ type Deps struct {
 	Log *slog.Logger
 	// Heartbeat overrides DefaultHeartbeat.
 	Heartbeat time.Duration
+	// StreamWriteTimeout overrides DefaultStreamWriteTimeout.
+	StreamWriteTimeout time.Duration
 	// Stop, when closed, ends every open stream so a graceful shutdown does
 	// not wait for them.
 	Stop <-chan struct{}
@@ -82,6 +89,9 @@ func NewServer(d Deps) http.Handler {
 	}
 	if d.Heartbeat <= 0 {
 		d.Heartbeat = DefaultHeartbeat
+	}
+	if d.StreamWriteTimeout <= 0 {
+		d.StreamWriteTimeout = DefaultStreamWriteTimeout
 	}
 	s := &server{d: d, limiter: redis_rate.NewLimiter(d.RDB)}
 

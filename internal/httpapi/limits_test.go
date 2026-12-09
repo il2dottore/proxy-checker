@@ -98,3 +98,46 @@ func TestRateLimitTrustedXFF(t *testing.T) {
 	resp, data = direct.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), body, "X-Forwarded-For", "198.51.100.2")
 	requireRateLimited(t, resp, data)
 }
+
+func TestRateLimitDuplicateCreateIsFree(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ChecksPerHour = 2; d.Limits.ProxiesPerDay = 2 })
+	id := newID(t)
+	body := map[string]any{"proxies": []string{"1.2.3.4:8080"}}
+	resp, got := e.create(id, body)
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", got)
+	for range 3 {
+		resp, data := e.do(http.MethodPost, "/api/v1/checks/"+id.String(), body)
+		requireProblem(t, resp, data, http.StatusConflict, "check-exists")
+	}
+	resp, got = e.create(newID(t), body)
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "a retried create spends no budget: %v", got)
+}
+
+func TestRateLimitAddAfterStartIsFree(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ProxiesPerDay = 2 })
+	id := newID(t)
+	resp, got := e.create(id, map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", got)
+	for range 3 {
+		resp, data := e.do(http.MethodPost, "/api/v1/checks/"+id.String()+"/proxies", map[string]any{"proxies": []string{"5.6.7.8:80"}})
+		requireProblem(t, resp, data, http.StatusConflict, "check-started")
+	}
+	resp, data := e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String()+"/proxies", map[string]any{"proxies": []string{"5.6.7.8:80"}})
+	requireProblem(t, resp, data, http.StatusNotFound, "check-not-found")
+	resp, got = e.create(newID(t), map[string]any{"proxies": []string{"9.9.9.9:80"}})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "rejected adds spend no budget: %v", got)
+}
+
+func TestRateLimitURLRejectionKeepsCheckBudget(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ChecksPerHour = 2; d.Limits.URLFetchesPerHour = 1 })
+	url := map[string]any{"sourceUrl": "http://127.0.0.1:1/list.txt"}
+	resp, data := e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), url)
+	requireProblem(t, resp, data, http.StatusUnprocessableEntity, "fetch-failed")
+	resp, data = e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), url)
+	requireRateLimited(t, resp, data)
+	resp, got := e.create(newID(t), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "a URL rejection spends no check: %v", got)
+}

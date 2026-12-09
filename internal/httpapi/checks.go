@@ -213,15 +213,21 @@ func (s *server) createCheck(w http.ResponseWriter, r *http.Request, id uuid.UUI
 
 	client := s.clientKey(r)
 	set.ClientIPHash = client
+	if err := s.idFree(r.Context(), id); err != nil {
+		return err
+	}
+	// The URL budget is checked first, so a URL rejection costs no check.
+	if req.SourceUrl != nil {
+		if err := s.allow(r.Context(), kindURLs, client, 1); err != nil {
+			return err
+		}
+	}
 	if err := s.allow(r.Context(), kindChecks, client, 1); err != nil {
 		return err
 	}
 	var res parse.Result
 	if req.SourceUrl != nil {
 		set.Source = sourceURL
-		if err := s.allow(r.Context(), kindURLs, client, 1); err != nil {
-			return err
-		}
 		if res, err = s.d.Fetcher.Fetch(r.Context(), *req.SourceUrl, parse.MaxProxies); err != nil {
 			// The URL may carry credentials, so neither it nor the
 			// fetch error is logged or returned.
@@ -236,6 +242,21 @@ func (s *server) createCheck(w http.ResponseWriter, r *http.Request, id uuid.UUI
 	}
 	start := req.Start == nil || *req.Start
 	return s.create(w, r, id, set, res, start, client)
+}
+
+// idFree checks, before any budget is spent, that no check ever used id. A
+// retried create therefore costs nothing. An expired id is still used, as
+// Store.Create would also report. Create stays the authority: a concurrent
+// create of the same id is still refused there.
+func (s *server) idFree(ctx context.Context, id uuid.UUID) error {
+	_, err := s.d.Store.Get(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err == nil, errors.Is(err, store.ErrExpired):
+		return store.ErrExists
+	}
+	return err
 }
 
 // create stores a parsed list as a new check and starts it if asked. A
@@ -363,6 +384,9 @@ func (s *server) createFromFile(w http.ResponseWriter, r *http.Request, id uuid.
 	client := s.clientKey(r)
 	set.ClientIPHash = client
 	set.Source = sourceFile
+	if err := s.idFree(r.Context(), id); err != nil {
+		return err
+	}
 	if err := s.allow(r.Context(), kindChecks, client, 1); err != nil {
 		return err
 	}
@@ -419,6 +443,14 @@ func (s *server) addProxies(w http.ResponseWriter, r *http.Request, id uuid.UUID
 	}
 	if req.Proxies == nil {
 		return validation("proxies", "is required")
+	}
+	// Only a chunk the check can still take spends budget.
+	m, err := s.d.Store.Get(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if m.Status != store.StatusPending {
+		return store.ErrStarted
 	}
 	res := parse.Extract(strings.Join(*req.Proxies, "\n"), parse.MaxProxies)
 	if err := s.allow(r.Context(), kindProxies, s.clientKey(r), len(res.Valid)); err != nil {

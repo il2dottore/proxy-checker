@@ -2,9 +2,12 @@ package httpapi_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -246,5 +249,79 @@ func TestStreamStopEnds(t *testing.T) {
 	s := e.openStream(id)
 	assert.Equal(t, "progress", s.next(time.Second)["type"])
 	close(stop)
+	s.requireEnd(time.Second)
+}
+
+func TestStreamSlowClientLargeReplay(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.StreamWriteTimeout = 300 * time.Millisecond })
+	id := newID(t)
+	e.startedItems(id, 1)
+	// Rows far larger than the socket buffers, so the replay can only
+	// finish as fast as the client reads.
+	const rows = 6000
+	pad := strings.Repeat("p", 4000)
+	pipe := e.rdb.Pipeline()
+	for i := range rows {
+		item := "item" + strconv.Itoa(i)
+		b, _ := json.Marshal(map[string]any{"type": "result", "id": item, "run": 1, "stage": "done", "pad": pad})
+		pipe.HSet(context.Background(), "check:"+id.String()+":rows", item, b)
+	}
+	_, err := pipe.Exec(context.Background())
+	require.NoError(t, err)
+
+	req, err := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1/checks/"+id.String()+"/stream", nil)
+	require.NoError(t, err)
+	resp, err := e.srv.Client().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// Read about 13 MB/s: the whole replay takes well over the write
+	// timeout, each chunk of it well under.
+	buf := make([]byte, 64<<10)
+	lines, deadline := 0, time.Now().Add(30*time.Second)
+	for lines < rows+1 && time.Now().Before(deadline) {
+		n, err := resp.Body.Read(buf)
+		lines += bytes.Count(buf[:n], []byte{'\n'})
+		if err != nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	assert.Equal(t, rows+1, lines, "progress plus every stored row")
+}
+
+func TestStreamRecoversLostDone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.Heartbeat = 50 * time.Millisecond })
+	id := newID(t)
+	items := e.startedItems(id, 1)
+	s := e.openStream(id)
+	assert.Equal(t, "progress", s.next(time.Second)["type"])
+
+	// The run finishes but neither the row nor the done event reaches the
+	// stream, as when Pub/Sub drops them.
+	key := "check:" + id.String()
+	require.NoError(t, e.rdb.HSet(context.Background(), key+":rows", items[0], rowJSON(items[0], 1, "done")).Err())
+	require.NoError(t, e.rdb.HSet(context.Background(), key, "status", "done", "checked", 1, "alive", 1, "finalized", 1).Err())
+
+	var got []map[string]any
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		require.True(t, time.Now().Before(deadline), "no done line; got %v", got)
+		m := s.next(2 * time.Second)
+		if m["type"] == "heartbeat" {
+			continue
+		}
+		got = append(got, m)
+		if m["type"] == "done" {
+			break
+		}
+	}
+	require.Len(t, got, 3, "%v", got)
+	assert.Equal(t, "result", got[0]["type"], "rows missed on the way are sent again")
+	assert.Equal(t, items[0], got[0]["id"])
+	assert.Equal(t, map[string]any{"type": "progress", "total": 1.0, "checked": 1.0, "alive": 1.0, "rated": 0.0}, got[1])
 	s.requireEnd(time.Second)
 }

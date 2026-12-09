@@ -22,10 +22,10 @@ const (
 	streamBuffer = 1024
 	// drainBatch bounds how many waiting events are written between flushes.
 	drainBatch = 256
-	// streamWriteTimeout ends a stream whose client stops reading: the
-	// server has no write timeout, so without it a stalled client would hold
-	// the handler until the check expires.
-	streamWriteTimeout = 30 * time.Second
+	// replayChunk is how many stored rows are written per flush, each chunk
+	// with its own write deadline, so a large replay to a slow client is
+	// bounded by the client's progress rather than by its total size.
+	replayChunk = 128
 )
 
 var (
@@ -36,15 +36,16 @@ var (
 // lineWriter writes NDJSON lines and remembers the first write error, after
 // which the client is gone and the stream ends.
 type lineWriter struct {
-	w   io.Writer
-	rc  *http.ResponseController
-	err error
+	w       io.Writer
+	rc      *http.ResponseController
+	timeout time.Duration
+	err     error
 }
 
-// arm gives the next batch of writes streamWriteTimeout to complete.
+// arm gives the next batch of writes the write timeout to complete.
 func (l *lineWriter) arm() {
 	// Not every ResponseWriter supports deadlines; the stream works without.
-	_ = l.rc.SetWriteDeadline(time.Now().Add(streamWriteTimeout))
+	_ = l.rc.SetWriteDeadline(time.Now().Add(l.timeout))
 }
 
 func (l *lineWriter) line(b []byte) {
@@ -59,6 +60,17 @@ func (l *lineWriter) line(b []byte) {
 func (l *lineWriter) progress(m store.Meta) {
 	b, _ := json.Marshal(gen.ProgressLine{Type: gen.Progress, Total: m.Total, Checked: m.Checked, Alive: m.Alive, Rated: m.Rated})
 	l.line(b)
+}
+
+// rows writes stored rows in flushed chunks, re-arming the deadline per chunk.
+func (l *lineWriter) rows(rows [][]byte) {
+	for i, row := range rows {
+		if i > 0 && i%replayChunk == 0 {
+			l.flush()
+			l.arm()
+		}
+		l.line(row)
+	}
 }
 
 func (l *lineWriter) flush() {
@@ -112,15 +124,13 @@ func (s *server) StreamCheck(w http.ResponseWriter, r *http.Request, id gen.Chec
 	metrics.OpenStreams.Inc()
 	defer metrics.OpenStreams.Dec()
 
-	lw := &lineWriter{w: w, rc: http.NewResponseController(w)}
+	lw := &lineWriter{w: w, rc: http.NewResponseController(w), timeout: s.d.StreamWriteTimeout}
 	lw.arm()
 	// A pending check has nothing to report until it starts.
 	if meta.Status != store.StatusPending {
 		lw.progress(meta)
 	}
-	for _, row := range rows {
-		lw.line(row)
-	}
+	lw.rows(rows)
 	if meta.Status == store.StatusDone && meta.Run == run {
 		s.finish(ctx, lw, id, run)
 		return
@@ -149,6 +159,7 @@ func (s *server) follow(ctx context.Context, lw *lineWriter, sub *redis.PubSub, 
 	expiry := time.NewTimer(time.Until(expiresAt))
 	defer expiry.Stop()
 	msgs := sub.Channel(redis.WithChannelSize(streamBuffer))
+	doneSeen := false
 
 	for lw.err == nil {
 		select {
@@ -160,6 +171,14 @@ func (s *server) follow(ctx context.Context, lw *lineWriter, sub *redis.PubSub, 
 			return
 		case <-hb.C:
 			lw.arm()
+			end, err := s.checkDone(ctx, id, run, &doneSeen)
+			if err != nil {
+				return
+			}
+			if end {
+				s.recoverDone(ctx, lw, id, run)
+				return
+			}
 			lw.line(heartbeatLine)
 			lw.flush()
 		case m, ok := <-msgs:
@@ -187,6 +206,37 @@ func (s *server) follow(ctx context.Context, lw *lineWriter, sub *redis.PubSub, 
 			lw.flush()
 		}
 	}
+}
+
+// checkDone guards against a lost done event: Pub/Sub delivers at most
+// once, and without done the stream would send heartbeats until expiry. It
+// reports true once the store shows the run done on two consecutive
+// heartbeats; the gap lets a done event that is merely in flight arrive and
+// end the stream the usual way. An error means the check expired or is gone.
+func (s *server) checkDone(ctx context.Context, id uuid.UUID, run int, seen *bool) (bool, error) {
+	m, err := s.d.Store.Get(ctx, id)
+	if errors.Is(err, store.ErrExpired) || errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	if err != nil {
+		return false, nil // a passing backend error; try again next beat
+	}
+	done := m.Status == store.StatusDone && m.Run == run
+	end := done && *seen
+	*seen = done
+	return end, nil
+}
+
+// recoverDone ends a run whose done event was lost. Rows published with it
+// may have been lost too, so the run's stored rows are sent again; clients
+// replace rows by id, so repeats are harmless.
+func (s *server) recoverDone(ctx context.Context, lw *lineWriter, id uuid.UUID, run int) {
+	if r, rows, err := s.d.Store.Rows(ctx, id); err == nil && r == run {
+		lw.rows(rows)
+		lw.flush()
+		lw.arm()
+	}
+	s.finish(ctx, lw, id, run)
 }
 
 // event is the part of a published line the stream inspects.
