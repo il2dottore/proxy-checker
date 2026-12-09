@@ -59,9 +59,9 @@ func newErr(p Proxy, st Stage, code Code, err error) *Error {
 	return &Error{Scheme: p.Scheme, Stage: st, Code: code, Err: err}
 }
 
-// classify maps a Go error to an error code. The context is checked
+// Classify maps a Go error to an error code. The context is checked
 // first: a cancelled check is a conn_error, an expired one a timeout.
-func classify(ctx context.Context, err error) Code {
+func Classify(ctx context.Context, err error) Code {
 	if ctx != nil {
 		switch ctx.Err() {
 		case context.Canceled:
