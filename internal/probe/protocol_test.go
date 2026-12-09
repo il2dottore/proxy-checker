@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,11 +57,60 @@ func TestProbeSOCKS(t *testing.T) {
 	assert.True(t, res.OK, "%+v", res.Err)
 }
 
-func TestProbeSOCKS4aReportsSOCKS4(t *testing.T) {
-	env := newEnv(t, newEcho(t, false))
-	res := env.ProbeProtocol(ctx5(t), target(startListener(t, func(net.Conn) {}), dialer.SOCKS4A), false)
+func TestProbeSOCKS4aSendsHostname(t *testing.T) {
+	echo := newEcho(t, false)
+	env := newEnv(t, echo)
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(echo.URL, "https://"))
+	require.NoError(t, err)
+	// The echo is reached by name; its certificate is valid for example.com.
+	env.EchoURL = "https://localhost:" + port
+	env.EchoServerName = "example.com"
+	ap, hosts := newSocks4Proxy(t)
+	res := env.ProbeProtocol(ctx5(t), target(ap, dialer.SOCKS4A), false)
+	require.True(t, res.OK, "%+v", res.Err)
 	assert.Equal(t, "socks4", res.Protocol)
 	assert.True(t, res.SOCKS4a)
+	assert.Equal(t, "localhost", <-hosts)
+}
+
+func TestProbeHTTPSProxy(t *testing.T) {
+	env := newEnv(t, newEcho(t, false))
+	pcert := newEcho(t, false) // borrowed for its loopback certificate
+	ap := newTLSConnectProxy(t, pcert.TLS.Certificates[0])
+	tg := target(ap, dialer.HTTPS)
+
+	pool := x509.NewCertPool()
+	pool.AddCert(pcert.Certificate())
+	env.proxyRoots = pool
+	res := env.ProbeProtocol(ctx5(t), tg, false)
+	require.True(t, res.OK, "%+v", res.Err)
+	assert.Equal(t, "https", res.Protocol)
+
+	env.proxyRoots = x509.NewCertPool()
+	res = env.ProbeProtocol(ctx5(t), tg, false)
+	require.False(t, res.OK)
+	assert.False(t, res.TLSIntercepted, "a bad proxy certificate is not echo interception")
+	assert.Equal(t, "conn_error", res.Err.Code)
+}
+
+func TestNewClientSetup(t *testing.T) {
+	env := newEnv(t, newEcho(t, false))
+	for _, h2 := range []bool{false, true} {
+		cli := env.NewClient(target(netip.MustParseAddrPort("127.0.0.1:1"), dialer.HTTP), h2, nil)
+		tr, ok := cli.Transport.(*http.Transport)
+		require.True(t, ok)
+		assert.True(t, tr.DisableKeepAlives)
+		assert.Nil(t, tr.Proxy)
+		require.NotNil(t, tr.DialContext)
+		require.NotNil(t, tr.Protocols)
+		assert.True(t, tr.Protocols.HTTP1())
+		assert.Equal(t, h2, tr.Protocols.HTTP2())
+
+		require.NotNil(t, cli.CheckRedirect)
+		via := make([]*http.Request, 3)
+		assert.NoError(t, cli.CheckRedirect(nil, via))
+		assert.ErrorIs(t, cli.CheckRedirect(nil, make([]*http.Request, 4)), http.ErrUseLastResponse)
+	}
 }
 
 func TestProbeH2(t *testing.T) {

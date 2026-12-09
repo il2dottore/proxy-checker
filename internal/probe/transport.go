@@ -23,6 +23,10 @@ type Env struct {
 	EchoServerName                string         // optional SNI/Host override
 	EchoRoots                     *x509.CertPool // system roots plus an optional extra CA
 	UserAgent                     string
+
+	// proxyRoots overrides the roots an HTTPS proxy's own certificate is
+	// verified against (nil means the system roots); tests inject it.
+	proxyRoots *x509.CertPool
 }
 
 // Target is the proxy to dial with an explicit scheme.
@@ -53,7 +57,7 @@ func (e *Env) NewClient(t Target, useHTTP2 bool, tlsCfg *tls.Config) *http.Clien
 	opts := dialer.Options{NetDialer: e.Guard.Dialer(), RemoteDNS: true}
 	if t.Scheme == dialer.HTTPS {
 		// The proxy's own certificate is verified against the system roots.
-		opts.ProxyTLS = &tls.Config{ServerName: t.Proxy.Host}
+		opts.ProxyTLS = &tls.Config{ServerName: t.Proxy.Host, RootCAs: e.proxyRoots}
 	}
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {

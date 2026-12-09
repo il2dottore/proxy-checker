@@ -95,7 +95,9 @@ func (e *Env) ProbeProtocol(ctx context.Context, t Target, useHTTP2 bool) Protoc
 		res.TLSIntercepted = true
 	}
 	if err != nil {
-		if isCertError(err) {
+		// Only the echo's certificate counts; a failed proxy hop is a *dialer.Error.
+		var de *dialer.Error
+		if !errors.As(err, &de) && isCertError(err) {
 			res.TLSIntercepted = true
 		}
 		info := ErrorFor(Classify(ctx, err))

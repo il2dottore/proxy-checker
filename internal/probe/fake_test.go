@@ -2,6 +2,7 @@ package probe
 
 import (
 	"bufio"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -59,8 +61,17 @@ func newEnv(t *testing.T, echo *httptest.Server) *Env {
 // startListener serves handle for every accepted connection.
 func startListener(t *testing.T, handle func(c net.Conn)) netip.AddrPort {
 	t.Helper()
+	return startListenerTLS(t, nil, handle)
+}
+
+// startListenerTLS is startListener, wrapping connections in TLS when cfg is set.
+func startListenerTLS(t *testing.T, cfg *tls.Config, handle func(c net.Conn)) netip.AddrPort {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	if cfg != nil {
+		ln = tls.NewListener(ln, cfg)
+	}
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {
@@ -96,7 +107,17 @@ func pipe(a, b net.Conn) {
 // newConnectProxy starts an HTTP CONNECT proxy.
 func newConnectProxy(t *testing.T) netip.AddrPort {
 	t.Helper()
-	return startListener(t, func(c net.Conn) {
+	return startListener(t, connectHandler)
+}
+
+// newTLSConnectProxy starts an HTTPS proxy (CONNECT inside TLS) presenting cert.
+func newTLSConnectProxy(t *testing.T, cert tls.Certificate) netip.AddrPort {
+	t.Helper()
+	return startListenerTLS(t, &tls.Config{Certificates: []tls.Certificate{cert}}, connectHandler)
+}
+
+func connectHandler(c net.Conn) {
+	{
 		req, err := http.ReadRequest(bufio.NewReader(c))
 		if err != nil || req.Method != http.MethodConnect {
 			return
@@ -109,7 +130,7 @@ func newConnectProxy(t *testing.T) netip.AddrPort {
 		defer func() { _ = up.Close() }()
 		_, _ = io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n")
 		pipe(c, up)
-	})
+	}
 }
 
 // newSocks5Proxy starts a SOCKS5 proxy; with user != "" it demands RFC 1929
@@ -194,4 +215,46 @@ func target(ap netip.AddrPort, scheme dialer.Scheme) Target {
 		Proxy:  parse.Proxy{Host: ap.Addr().String(), Port: ap.Port()},
 		Scheme: scheme,
 	}
+}
+
+// newSocks4Proxy starts a SOCKS4/4a proxy. Every request's hostname (empty for
+// a plain SOCKS4 request) is sent on the returned channel.
+func newSocks4Proxy(t *testing.T) (netip.AddrPort, <-chan string) {
+	t.Helper()
+	hosts := make(chan string, 8)
+	readZ := func(r *bufio.Reader) (string, error) {
+		s, err := r.ReadString(0)
+		return strings.TrimSuffix(s, "\x00"), err
+	}
+	ap := startListener(t, func(c net.Conn) {
+		br := bufio.NewReader(c)
+		h := make([]byte, 8)
+		if _, err := io.ReadFull(br, h); err != nil || h[0] != 4 || h[1] != 1 {
+			return
+		}
+		if _, err := readZ(br); err != nil {
+			return
+		}
+		port := binary.BigEndian.Uint16(h[2:4])
+		var host, name string
+		if h[4] == 0 && h[5] == 0 && h[6] == 0 && h[7] != 0 {
+			n, err := readZ(br)
+			if err != nil {
+				return
+			}
+			host, name = n, n
+		} else {
+			host = net.IP(h[4:8]).String()
+		}
+		hosts <- name
+		up, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+		if err != nil {
+			_, _ = c.Write([]byte{0, 0x5b, 0, 0, 0, 0, 0, 0})
+			return
+		}
+		defer func() { _ = up.Close() }()
+		_, _ = c.Write([]byte{0, 0x5a, 0, 0, 0, 0, 0, 0})
+		pipe(c, up)
+	})
+	return ap, hosts
 }
