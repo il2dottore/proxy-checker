@@ -1,0 +1,335 @@
+package probe
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"proxyprobe/internal/intel/blacklist"
+	"proxyprobe/internal/intel/geo"
+	"proxyprobe/internal/parse"
+	"proxyprobe/internal/rating"
+	"proxyprobe/internal/store"
+	"proxyprobe/internal/store/pg"
+)
+
+type fakeType struct{}
+
+func (fakeType) Classify(netip.Addr, geo.Info) rating.IPType { return rating.Residential }
+
+// pipeEnv is a pipeline fixture: an echo that serves the dual-stack name at
+// "/", the IPv4-only name at "/v4", the IPv6-only name at "/v6" (always
+// failing) and eleven service pages, of which /svc/3 answers 403.
+type pipeEnv struct {
+	env      *Env
+	echo     *httptest.Server
+	services []pg.ServiceTarget
+	mu       sync.Mutex
+	paths    map[string]int
+	dualIP   string
+}
+
+func newPipeEnv(t *testing.T) *pipeEnv {
+	t.Helper()
+	pe := &pipeEnv{paths: map[string]int{}, dualIP: "127.0.0.1"}
+	echo := newEchoHandler(t, false, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pe.mu.Lock()
+		pe.paths[r.URL.Path]++
+		dual := pe.dualIP
+		pe.mu.Unlock()
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/svc/"):
+			if r.URL.Path == "/svc/3" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_, _ = w.Write([]byte("hello marker"))
+		case r.URL.Path == "/v4":
+			_, _ = fmt.Fprint(w, `{"ip":"127.0.0.1"}`)
+		case r.URL.Path == "/v6":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			_, _ = fmt.Fprintf(w, `{"ip":%q}`, dual)
+		}
+	}))
+	pe.echo = echo
+	pe.env = newEnv(t, echo)
+	pe.env.EchoURLV4 = echo.URL + "/v4"
+	pe.env.EchoURLV6 = echo.URL + "/v6"
+	for i := range 11 {
+		pe.services = append(pe.services, pg.ServiceTarget{
+			Code: fmt.Sprintf("svc%d", i), DisplayName: fmt.Sprintf("S%d", i),
+			ProbeURL: fmt.Sprintf("%s/svc/%d", echo.URL, i), Marker: "marker", Sort: i,
+		})
+	}
+	return pe
+}
+
+func (pe *pipeEnv) count(path string) int {
+	pe.mu.Lock()
+	defer pe.mu.Unlock()
+	return pe.paths[path]
+}
+
+func fakeIntel(blIPs *[]netip.Addr) Intel {
+	var mu sync.Mutex
+	return Intel{
+		Geo: func(netip.Addr) geo.Info {
+			return geo.Info{CountryCode: "MX", Country: "Mexico", Region: "Jalisco", City: "Guadalajara", ASN: 12345, Org: "x"}
+		},
+		Type: fakeType{},
+		Blacklist: func(ip netip.Addr) blacklist.Result {
+			if blIPs != nil {
+				mu.Lock()
+				*blIPs = append(*blIPs, ip)
+				mu.Unlock()
+			}
+			return blacklist.Result{IP: ip}
+		},
+	}
+}
+
+func job(p parse.Proxy, mode rating.Mode, services []pg.ServiceTarget, selected ...string) Job {
+	return Job{
+		CheckID: "chk", Run: 1,
+		Item:     store.Item{ID: "item1", Proxy: p},
+		Settings: store.Settings{Mode: mode, TimeoutSec: 2, Services: selected},
+		Services: services,
+	}
+}
+
+func runRows(t *testing.T, pe *pipeEnv, j Job, in Intel) []Row {
+	t.Helper()
+	var rows []Row
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err := pe.env.Run(ctx, j, in, nil, func(r Row) error { rows = append(rows, r); return nil })
+	require.NoError(t, err)
+	return rows
+}
+
+func proxyOf(ap netip.AddrPort, scheme string) parse.Proxy {
+	return parse.Proxy{Scheme: scheme, Host: ap.Addr().String(), Port: ap.Port()}
+}
+
+// newMuxProxy serves SOCKS5 and HTTP CONNECT on one port by sniffing the
+// first byte.
+func newMuxProxy(t *testing.T) netip.AddrPort {
+	t.Helper()
+	socks := newSocks5Proxy(t, "", "")
+	conn := newConnectProxy(t)
+	return startListener(t, func(c net.Conn) {
+		first := make([]byte, 1)
+		if _, err := c.Read(first); err != nil {
+			return
+		}
+		dst := conn
+		if first[0] == 5 {
+			dst = socks
+		}
+		up, err := net.Dial("tcp", dst.String())
+		if err != nil {
+			return
+		}
+		defer func() { _ = up.Close() }()
+		_, _ = up.Write(first)
+		pipe(c, up)
+	})
+}
+
+// sameKeys fails the test when a and b differ in their JSON key sets.
+func sameKeys(t *testing.T, path string, golden, actual any) {
+	t.Helper()
+	switch g := golden.(type) {
+	case map[string]any:
+		a, ok := actual.(map[string]any)
+		if !ok {
+			// A null where an object is expected is a mismatch only for non-null golden.
+			t.Errorf("%s: want object, got %T", path, actual)
+			return
+		}
+		for k := range g {
+			if _, ok := a[k]; !ok {
+				t.Errorf("%s: missing key %q", path, k)
+			}
+		}
+		for k, av := range a {
+			gv, ok := g[k]
+			if !ok {
+				t.Errorf("%s: unexpected key %q", path, k)
+				continue
+			}
+			if gv == nil && av != nil {
+				// null in the golden: a variant that may carry an object.
+				continue
+			}
+			sameKeys(t, path+"."+k, gv, av)
+		}
+	case []any:
+		a, ok := actual.([]any)
+		if !ok {
+			t.Errorf("%s: want array, got %T", path, actual)
+			return
+		}
+		if len(g) > 0 {
+			for i, el := range a {
+				sameKeys(t, fmt.Sprintf("%s[%d]", path, i), g[0], el)
+			}
+		}
+	}
+}
+
+func TestPipelineFullAlive(t *testing.T) {
+	pe := newPipeEnv(t)
+	p := proxyOf(newMuxProxy(t), "")
+	rows := runRows(t, pe, job(p, rating.Full, pe.services), fakeIntel(nil))
+	require.Len(t, rows, 2)
+
+	part, done := rows[0], rows[1]
+	assert.Equal(t, "protocols", part.Stage)
+	assert.True(t, part.Alive)
+	assert.Nil(t, part.Score)
+	assert.Nil(t, part.Services)
+	assert.Nil(t, part.ScoreBreakdown)
+
+	assert.Equal(t, "done", done.Stage)
+	require.NotNil(t, done.Score)
+	assert.Equal(t, 4.3, *done.Score)
+	require.NotNil(t, done.Services)
+	assert.Equal(t, 10, done.Services.OK)
+	assert.Equal(t, 11, done.Services.Total)
+	require.NotNil(t, done.DisplayProtocol)
+	assert.Equal(t, "socks5", *done.DisplayProtocol)
+	assert.True(t, done.Protocols["http"].OK)
+	assert.True(t, done.Protocols["socks5"].OK)
+	assert.Equal(t, p.HostPort(), done.Proxy)
+	require.NotNil(t, done.ExitIPV4)
+	assert.Equal(t, "127.0.0.1", *done.ExitIPV4)
+	assert.Nil(t, done.ExitIPV6)
+	assert.False(t, done.IPv6Capable)
+
+	raw, err := json.Marshal(done)
+	require.NoError(t, err)
+	goldenRaw, err := os.ReadFile("testdata/row_full.json")
+	require.NoError(t, err)
+	var g, a any
+	require.NoError(t, json.Unmarshal(goldenRaw, &g))
+	require.NoError(t, json.Unmarshal(raw, &a))
+	sameKeys(t, "row", g, a)
+}
+
+func TestPipelineDead(t *testing.T) {
+	pe := newPipeEnv(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ap := netip.MustParseAddrPort(ln.Addr().String())
+	require.NoError(t, ln.Close())
+
+	rows := runRows(t, pe, job(proxyOf(ap, ""), rating.Full, pe.services), fakeIntel(nil))
+	require.Len(t, rows, 1)
+	r := rows[0]
+	assert.False(t, r.Alive)
+	assert.Equal(t, "done", r.Stage)
+	assert.Nil(t, r.Score)
+	assert.Nil(t, r.Geo)
+	assert.Nil(t, r.IPType)
+	assert.Nil(t, r.Blacklists)
+	assert.Nil(t, r.Services)
+	assert.Nil(t, r.ScoreBreakdown)
+	assert.Nil(t, r.DisplayProtocol)
+	require.Len(t, r.Protocols, 4)
+	for name, p := range r.Protocols {
+		assert.False(t, p.OK, name)
+		require.NotNil(t, p.Error, name)
+		assert.Equal(t, ErrorInfo{Code: "conn_refused", Text: "Connection refused"}, *p.Error, name)
+	}
+}
+
+func TestPipelineLight(t *testing.T) {
+	pe := newPipeEnv(t)
+	p := proxyOf(newSocks5Proxy(t, "", ""), "")
+	rows := runRows(t, pe, job(p, rating.Light, pe.services), fakeIntel(nil))
+	require.Len(t, rows, 2)
+	r := rows[1]
+	assert.True(t, r.Alive)
+	assert.Nil(t, r.Score)
+	assert.Nil(t, r.Services)
+	assert.Nil(t, r.ScoreBreakdown)
+	require.NotNil(t, r.Blacklists)
+	require.NotNil(t, r.ExitIPV4)
+	assert.Equal(t, "127.0.0.1", *r.ExitIPV4)
+	assert.Zero(t, pe.count("/v4"))
+	assert.Zero(t, pe.count("/v6"))
+	assert.Zero(t, pe.count("/svc/0"))
+}
+
+func TestPipelineCustom(t *testing.T) {
+	pe := newPipeEnv(t)
+	p := proxyOf(newSocks5Proxy(t, "", ""), "")
+	// svc3 fails; selection order differs from catalogue order.
+	rows := runRows(t, pe, job(p, rating.Custom, pe.services, "svc3", "svc1"), fakeIntel(nil))
+	require.Len(t, rows, 2)
+	r := rows[1]
+	require.NotNil(t, r.Services)
+	assert.Equal(t, 1, r.Services.OK)
+	assert.Equal(t, 2, r.Services.Total)
+	assert.Equal(t, "svc1", r.Services.Items[0].Code)
+	assert.Equal(t, "svc3", r.Services.Items[1].Code)
+	require.NotNil(t, r.ScoreBreakdown)
+	assert.Equal(t, 1.0, r.ScoreBreakdown.Services)
+}
+
+func TestPipelineExplicitScheme(t *testing.T) {
+	pe := newPipeEnv(t)
+	p := proxyOf(newMuxProxy(t), "socks5")
+	rows := runRows(t, pe, job(p, rating.Light, nil), fakeIntel(nil))
+	require.Len(t, rows, 2)
+	assert.Len(t, rows[1].Protocols, 1)
+	assert.Contains(t, rows[1].Protocols, "socks5")
+}
+
+func TestPipelineBlacklistPrefersV4(t *testing.T) {
+	pe := newPipeEnv(t)
+	pe.dualIP = "::1"
+	p := proxyOf(newSocks5Proxy(t, "", ""), "socks5")
+	var looked []netip.Addr
+	rows := runRows(t, pe, job(p, rating.Full, nil), fakeIntel(&looked))
+	require.Len(t, rows, 2)
+	require.Equal(t, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, looked)
+	assert.Equal(t, "127.0.0.1", rows[1].Blacklists.IP)
+	require.NotNil(t, rows[1].Geo)
+}
+
+func TestPipelineNoCredentialLeak(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	pe := newPipeEnv(t)
+	p := proxyOf(newSocks5Proxy(t, "u", "hunter2"), "socks5")
+	p.Username, p.Password = "u", "hunter2"
+	rows := runRows(t, pe, job(p, rating.Full, pe.services), fakeIntel(nil))
+	require.Len(t, rows, 2)
+	require.True(t, rows[1].Alive)
+
+	raw, err := json.Marshal(rows)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "hunter2")
+	assert.NotContains(t, logs.String(), "hunter2")
+	assert.NotEmpty(t, logs.String())
+}
