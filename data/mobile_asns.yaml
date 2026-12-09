@@ -1,0 +1,14 @@
+# Mobile-carrier ASNs. An exit IP whose ASN is listed here is classed mobile,
+# which wins over every hosting signal.
+#
+# To add a carrier, append `- {asn: <number>, name: "<carrier>"}` below. Only
+# add an ASN that carries mobile traffic almost exclusively: check PeeringDB
+# or bgp.he.net, and skip ASNs shared with fixed-line broadband, because
+# their home customers would be mislabelled mobile.
+asns:
+  - {asn: 21928, name: "T-Mobile USA"}
+  - {asn: 22394, name: "Verizon Wireless"}
+  - {asn: 20057, name: "AT&T Mobility"}
+  - {asn: 55836, name: "Reliance Jio"}
+  - {asn: 23693, name: "Telkomsel"}
+  - {asn: 38266, name: "Vodafone Idea"}
