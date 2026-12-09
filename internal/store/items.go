@@ -114,15 +114,8 @@ func (s *Store) Item(ctx context.Context, id uuid.UUID, itemID string) (Item, er
 	if err != nil && !errors.Is(err, redis.Nil) {
 		return Item{}, fmt.Errorf("store: item: %w", err)
 	}
-	if exp.Val()[0] == nil {
-		return Item{}, s.missing(ctx, id)
-	}
-	expires, err := msField(exp.Val()[0])
-	if err != nil {
+	if err := s.live(ctx, id, exp.Val()[0]); err != nil {
 		return Item{}, err
-	}
-	if !s.now().Before(expires) {
-		return Item{}, ErrExpired
 	}
 	if errors.Is(raw.Err(), redis.Nil) {
 		return Item{}, ErrNotFound

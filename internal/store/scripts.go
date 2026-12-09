@@ -18,9 +18,12 @@ var (
 	recheckSrc string
 	//go:embed lua/apply_row.lua
 	applyRowSrc string
+	//go:embed lua/mark_enqueued.lua
+	markEnqueuedSrc string
 
 	addScript      = redis.NewScript(addSrc)
 	startScript    = redis.NewScript(startSrc)
 	recheckScript  = redis.NewScript(recheckSrc)
 	applyRowScript = redis.NewScript(applyRowSrc)
+	markEnqueued   = redis.NewScript(markEnqueuedSrc)
 )

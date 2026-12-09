@@ -131,6 +131,7 @@ func (s *Store) Create(ctx context.Context, id uuid.UUID, set Settings, proxies 
 		"clientIpHash", set.ClientIPHash,
 		"status", StatusPending,
 		"run", 1,
+		"enqueued", 0,
 		"total", 0, "skipped", 0, "invalid", 0,
 		"checked", 0, "alive", 0, "rated", 0, "finalized", 0,
 		"createdAt", nowMS,
@@ -180,23 +181,44 @@ func (s *Store) Recheck(ctx context.Context, id uuid.UUID) (Meta, error) {
 	return s.afterRun(ctx, id, v)
 }
 
-// afterRun decodes a start or recheck reply and enqueues the run's items.
-// If enqueuing fails the status has already changed; the error is returned so
-// the caller can report it.
+// afterRun decodes a start or recheck reply, enqueues the run's items and
+// records that the run was enqueued. Until that record exists, Start and
+// Recheck hand the same run's items out again, so a failed enqueue can be
+// retried instead of leaving a running check with nothing queued.
 func (s *Store) afterRun(ctx context.Context, id uuid.UUID, v []any) (Meta, error) {
-	code, _ := v[0].(string)
+	if len(v) == 0 {
+		return Meta{}, errors.New("store: empty script reply")
+	}
+	code, ok := v[0].(string)
+	if !ok {
+		return Meta{}, fmt.Errorf("store: unexpected script reply %T", v[0])
+	}
 	switch code {
 	case "ok":
 	case "noop":
+		if len(v) != 2 {
+			return Meta{}, errors.New("store: malformed noop reply")
+		}
 		return parseMeta(id, v[1])
 	default:
 		return Meta{}, s.codeErr(ctx, id, code)
 	}
-	run, _ := v[1].(int64)
-	raw, _ := v[2].([]any)
+	if len(v) != 4 {
+		return Meta{}, errors.New("store: malformed run reply")
+	}
+	run, ok := v[1].(int64)
+	if !ok {
+		return Meta{}, fmt.Errorf("store: unexpected run type %T", v[1])
+	}
+	raw, ok := v[2].([]any)
+	if !ok {
+		return Meta{}, fmt.Errorf("store: unexpected item list type %T", v[2])
+	}
 	itemIDs := make([]string, len(raw))
 	for i, x := range raw {
-		itemIDs[i], _ = x.(string)
+		if itemIDs[i], ok = x.(string); !ok {
+			return Meta{}, fmt.Errorf("store: unexpected item id type %T", x)
+		}
 	}
 	m, err := parseMeta(id, v[3])
 	if err != nil {
@@ -204,6 +226,9 @@ func (s *Store) afterRun(ctx context.Context, id uuid.UUID, v []any) (Meta, erro
 	}
 	if err := s.enqueue(ctx, id, int(run), itemIDs); err != nil {
 		return Meta{}, fmt.Errorf("store: enqueue: %w", err)
+	}
+	if err := markEnqueued.Run(ctx, s.rdb, []string{metaKey(id)}, run).Err(); err != nil {
+		return Meta{}, fmt.Errorf("store: mark enqueued: %w", err)
 	}
 	return m, nil
 }
@@ -241,15 +266,8 @@ func (s *Store) Rows(ctx context.Context, id uuid.UUID) (int, [][]byte, error) {
 		return 0, nil, fmt.Errorf("store: rows: %w", err)
 	}
 	mv := meta.Val()
-	if mv[0] == nil {
-		return 0, nil, s.missing(ctx, id)
-	}
-	expires, err := msField(mv[0])
-	if err != nil {
+	if err := s.live(ctx, id, mv[0]); err != nil {
 		return 0, nil, err
-	}
-	if !s.now().Before(expires) {
-		return 0, nil, ErrExpired
 	}
 	run, err := intField(mv[1])
 	if err != nil {
@@ -286,6 +304,22 @@ func (s *Store) ApplyRow(ctx context.Context, id uuid.UUID, run int, itemID stri
 		return false, Meta{}, err
 	}
 	return ok == 1, m, nil
+}
+
+// live checks an expiresAt value read from a check's metadata: nil means the
+// metadata is gone, and a time not after now means the check has expired.
+func (s *Store) live(ctx context.Context, id uuid.UUID, expiresAt any) error {
+	if expiresAt == nil {
+		return s.missing(ctx, id)
+	}
+	expires, err := msField(expiresAt)
+	if err != nil {
+		return err
+	}
+	if !s.now().Before(expires) {
+		return ErrExpired
+	}
+	return nil
 }
 
 // missing tells a check that never existed from one whose data is gone.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -50,11 +51,22 @@ type enqueueCall struct {
 type recorder struct {
 	mu    sync.Mutex
 	calls []enqueueCall
+	fail  int // number of upcoming calls that fail without recording
+}
+
+func (r *recorder) FailNext(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fail = n
 }
 
 func (r *recorder) Enqueue(_ context.Context, id uuid.UUID, run int, itemIDs []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.fail > 0 {
+		r.fail--
+		return errors.New("queue unavailable")
+	}
 	r.calls = append(r.calls, enqueueCall{id: id, run: run, itemIDs: append([]string(nil), itemIDs...)})
 	return nil
 }
@@ -691,4 +703,84 @@ func TestNoPlaintextCredentials(t *testing.T) {
 
 	_, err = f.st.Item(f.ctx, id, "nope")
 	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
+func TestStartRetriesFailedEnqueue(t *testing.T) {
+	f := newFixture(t)
+	id := newID(t)
+	_, _, err := f.st.Create(f.ctx, id, settings(), proxies(3, 0), 0, 0)
+	require.NoError(t, err)
+
+	f.enq.FailNext(1)
+	_, err = f.st.Start(f.ctx, id)
+	require.Error(t, err)
+	assert.Empty(t, f.enq.Calls())
+
+	m, err := f.st.Start(f.ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "running", m.Status)
+	assert.Equal(t, 1, m.Run)
+	calls := f.enq.Calls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, 1, calls[0].run)
+	assert.Len(t, calls[0].itemIDs, 3)
+
+	// Once enqueued, starting again does nothing.
+	_, err = f.st.Start(f.ctx, id)
+	require.NoError(t, err)
+	assert.Len(t, f.enq.Calls(), 1)
+}
+
+func TestRecheckRetriesFailedEnqueue(t *testing.T) {
+	f := newFixture(t)
+	id, items := startedCheck(t, f, 2)
+	finishAll(t, f, id, 1, items)
+
+	sub := f.rdb.Subscribe(f.ctx, store.EventsChannel(id))
+	defer sub.Close()
+	_, err := sub.Receive(f.ctx)
+	require.NoError(t, err)
+
+	f.enq.FailNext(1)
+	_, err = f.st.Recheck(f.ctx, id)
+	require.Error(t, err)
+	require.Len(t, f.enq.Calls(), 1)
+
+	// A row of the new run lands before the retry; the retry must keep it.
+	ok, _, err := f.st.ApplyRow(f.ctx, id, 2, items[0], "protocols", true, false, []byte(`{"run":2}`))
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	m, err := f.st.Recheck(f.ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 2, m.Run)
+	assert.Equal(t, "running", m.Status)
+	assert.Equal(t, 1, m.Checked)
+	calls := f.enq.Calls()
+	require.Len(t, calls, 2)
+	assert.Equal(t, 2, calls[1].run)
+	assert.ElementsMatch(t, items, calls[1].itemIDs)
+
+	run, rows, err := f.st.Rows(f.ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 2, run)
+	require.Len(t, rows, 1)
+	assert.JSONEq(t, `{"run":2}`, string(rows[0]))
+
+	// Exactly one reset event was published, for run 2.
+	select {
+	case msg := <-sub.Channel():
+		assert.JSONEq(t, `{"type":"reset","run":2}`, msg.Payload)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reset event")
+	}
+	select {
+	case msg := <-sub.Channel():
+		assert.NotContains(t, msg.Payload, "reset")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	_, err = f.st.Recheck(f.ctx, id)
+	require.ErrorIs(t, err, store.ErrNotDone)
+	assert.Len(t, f.enq.Calls(), 2)
 }
