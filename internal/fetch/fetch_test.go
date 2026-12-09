@@ -117,6 +117,8 @@ func TestFetchRedirectLimit(t *testing.T) {
 	_, err := loopbackFetcher().Fetch(context.Background(), s.URL, 100)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrFetch)
+	// The initial request plus three followed redirects; the fourth redirect is refused.
+	assert.Equal(t, int32(4), hops.Load())
 }
 
 func TestFetchRedirectWithinLimit(t *testing.T) {
@@ -160,6 +162,7 @@ func TestFetchRedirectToPrivate(t *testing.T) {
 	_, err = loopbackFetcher().Fetch(context.Background(), first.URL, 100)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrFetch)
+	assert.ErrorIs(t, err, netguard.ErrBlocked)
 	assert.Zero(t, hit.Load())
 }
 
