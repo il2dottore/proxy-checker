@@ -41,7 +41,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runEcho(log, stderr)
 	case "worker":
 		return runWorker(log)
-	case "api", "scheduler", "judge":
+	case "api":
+		return runAPI(log)
+	case "scheduler", "judge":
 		return notImplemented(stderr, args[0])
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s\n", args[0], usage)

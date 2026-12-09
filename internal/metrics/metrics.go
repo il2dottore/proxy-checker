@@ -1,4 +1,4 @@
-// Package metrics holds the Prometheus metrics of the worker and serves them.
+// Package metrics holds the Prometheus metrics of the api and worker and serves them.
 package metrics
 
 import (
@@ -43,6 +43,12 @@ var (
 		Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 30, 60},
 	})
 
+	// OpenStreams is the number of result streams the API is serving.
+	OpenStreams = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "proxyprobe_open_streams",
+		Help: "Result streams currently open.",
+	})
+
 	blacklistSynced atomic.Pointer[func() time.Time]
 
 	blacklistSyncAge = prometheus.NewGaugeFunc(prometheus.GaugeOpts{
@@ -65,7 +71,7 @@ func init() {
 	Registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		ProbesTotal, ServiceProbesTotal, QueueDepth, ProbeLatency, blacklistSyncAge,
+		ProbesTotal, ServiceProbesTotal, QueueDepth, ProbeLatency, blacklistSyncAge, OpenStreams,
 	)
 }
 

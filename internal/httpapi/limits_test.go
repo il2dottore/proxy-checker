@@ -1,0 +1,100 @@
+package httpapi_test
+
+import (
+	"net/http"
+	"net/netip"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"proxyprobe/internal/httpapi"
+)
+
+func TestRateLimitZeroUnlimited(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for i := range 50 {
+		resp, body := e.create(newID(t), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "create %d: %v", i, body)
+	}
+	keys, err := e.rdb.Keys(t.Context(), "*rl:*").Result()
+	require.NoError(t, err)
+	assert.Empty(t, keys, "a zero limit never touches the limiter")
+}
+
+func requireRateLimited(t *testing.T, resp *http.Response, data []byte) {
+	t.Helper()
+	requireProblem(t, resp, data, http.StatusTooManyRequests, "rate-limited")
+	ra, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+	require.NoError(t, err, "Retry-After is whole seconds")
+	assert.GreaterOrEqual(t, ra, 1)
+}
+
+func TestRateLimitChecks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ChecksPerHour = 2 })
+	for range 2 {
+		resp, body := e.create(newID(t), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", body)
+	}
+	resp, data := e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+	requireRateLimited(t, resp, data)
+}
+
+func TestRateLimitProxies(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ProxiesPerDay = 3 })
+	id := newID(t)
+	resp, body := e.create(id, map[string]any{"proxies": []string{"1.1.1.1:80", "2.2.2.2:80"}, "start": false})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", body)
+	resp, data := e.do(http.MethodPost, "/api/v1/checks/"+id.String()+"/proxies", map[string]any{"proxies": []string{"3.3.3.3:80", "4.4.4.4:80"}})
+	requireRateLimited(t, resp, data)
+	resp, data = e.do(http.MethodPost, "/api/v1/checks/"+id.String()+"/proxies", map[string]any{"proxies": []string{"3.3.3.3:80"}})
+	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+
+	resp, data = e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+	requireRateLimited(t, resp, data)
+
+	more := make([]string, 4)
+	for i := range more {
+		more[i] = "9.9.9." + strconv.Itoa(i+1) + ":80"
+	}
+	other := newEnv(t, func(d *httpapi.Deps) { d.Limits.ProxiesPerDay = 3 })
+	resp, data = other.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), map[string]any{"proxies": more})
+	requireRateLimited(t, resp, data)
+}
+
+func TestRateLimitURLFetches(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) { d.Limits.URLFetchesPerHour = 1 })
+	// The URL fails to fetch, which still counts.
+	resp, data := e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), map[string]any{"sourceUrl": "http://127.0.0.1:1/list.txt"})
+	requireProblem(t, resp, data, http.StatusUnprocessableEntity, "fetch-failed")
+	resp, data = e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), map[string]any{"sourceUrl": "http://127.0.0.1:1/list.txt"})
+	requireRateLimited(t, resp, data)
+	resp, body := e.create(newID(t), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "pasted lists are not URL fetches: %v", body)
+}
+
+func TestRateLimitTrustedXFF(t *testing.T) {
+	t.Parallel()
+	trusted := newEnv(t, func(d *httpapi.Deps) {
+		d.Limits.ChecksPerHour = 1
+		d.Trusted = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	})
+	body := map[string]any{"proxies": []string{"1.2.3.4:8080"}}
+	resp, got := trusted.create(newID(t), body, "X-Forwarded-For", "198.51.100.1")
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", got)
+	resp, got = trusted.create(newID(t), body, "X-Forwarded-For", "198.51.100.2")
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "a different client has its own budget: %v", got)
+	resp, data := trusted.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), body, "X-Forwarded-For", "198.51.100.1")
+	requireRateLimited(t, resp, data)
+
+	direct := newEnv(t, func(d *httpapi.Deps) { d.Limits.ChecksPerHour = 1 })
+	resp, got = direct.create(newID(t), body, "X-Forwarded-For", "198.51.100.1")
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", got)
+	resp, data = direct.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), body, "X-Forwarded-For", "198.51.100.2")
+	requireRateLimited(t, resp, data)
+}

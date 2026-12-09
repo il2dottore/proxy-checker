@@ -19,7 +19,7 @@ func TestRunUnknown(t *testing.T) {
 }
 
 func TestRunStubs(t *testing.T) {
-	for _, cmd := range []string{"api", "scheduler", "judge"} {
+	for _, cmd := range []string{"scheduler", "judge"} {
 		t.Run(cmd, func(t *testing.T) {
 			var out, errb bytes.Buffer
 			assert.Equal(t, 2, run([]string{cmd}, &out, &errb))
@@ -72,4 +72,32 @@ func TestRunWorkerBadCredentialsKey(t *testing.T) {
 	assert.Equal(t, 1, run([]string{"worker"}, &out, &errb))
 	assert.Contains(t, errb.String(), "secret")
 	assert.NotContains(t, errb.String(), key, "the key is never logged")
+}
+
+func TestRunAPIMissingEnv(t *testing.T) {
+	clearWorkerEnv(t)
+	var out, errb bytes.Buffer
+	assert.Equal(t, 1, run([]string{"api"}, &out, &errb))
+	assert.Contains(t, errb.String(), "DATABASE_URL")
+}
+
+func TestRunAPIBadCredentialsKey(t *testing.T) {
+	clearWorkerEnv(t)
+	const key = "c2hvcnQta2V5LXRoYXQtbXVzdC1ub3QtbGVhaw=="
+	t.Setenv("DATABASE_URL", "postgres://u:p@127.0.0.1:1/db")
+	t.Setenv("CREDENTIALS_KEY", key)
+	var out, errb bytes.Buffer
+	assert.Equal(t, 1, run([]string{"api"}, &out, &errb))
+	assert.Contains(t, errb.String(), "secret")
+	assert.NotContains(t, errb.String(), key, "the key is never logged")
+}
+
+func TestRunAPIBadTrustedProxies(t *testing.T) {
+	clearWorkerEnv(t)
+	t.Setenv("DATABASE_URL", "postgres://u:p@127.0.0.1:1/db")
+	t.Setenv("CREDENTIALS_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	t.Setenv("API_TRUSTED_PROXIES", "not-a-cidr")
+	var out, errb bytes.Buffer
+	assert.Equal(t, 1, run([]string{"api"}, &out, &errb))
+	assert.Contains(t, errb.String(), "not-a-cidr")
 }
