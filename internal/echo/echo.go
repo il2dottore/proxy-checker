@@ -3,28 +3,11 @@ package echo
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/netip"
-	"strings"
-)
 
-// ParsePrefixes parses trusted-proxy CIDRs; blank entries are skipped.
-func ParsePrefixes(ss []string) ([]netip.Prefix, error) {
-	var out []netip.Prefix
-	for _, s := range ss {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		p, err := netip.ParsePrefix(s)
-		if err != nil {
-			return nil, fmt.Errorf("echo: trusted proxy %q: %w", s, err)
-		}
-		out = append(out, p.Masked())
-	}
-	return out, nil
-}
+	"proxyprobe/internal/clientip"
+)
 
 // Handler answers GET / and HEAD / with the client IP as JSON. The IP is the
 // connection's peer address, unmapped; only when that peer is in
@@ -41,7 +24,7 @@ func Handler(trusted []netip.Prefix) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		ip, ok := clientIP(r, trusted)
+		ip, ok := clientip.From(r, trusted)
 		if !ok {
 			http.Error(w, "cannot determine client address", http.StatusInternalServerError)
 			return
@@ -52,37 +35,4 @@ func Handler(trusted []netip.Prefix) http.Handler {
 			IP string `json:"ip"`
 		}{ip.String()})
 	})
-}
-
-func clientIP(r *http.Request, trusted []netip.Prefix) (netip.Addr, bool) {
-	ap, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
-		return netip.Addr{}, false
-	}
-	remote := ap.Addr().Unmap().WithZone("")
-	if !isTrusted(remote, trusted) {
-		return remote, true
-	}
-	vals := r.Header.Values("X-Forwarded-For")
-	if len(vals) == 0 {
-		return netip.Addr{}, false
-	}
-	last := vals[len(vals)-1]
-	if i := strings.LastIndexByte(last, ','); i >= 0 {
-		last = last[i+1:]
-	}
-	a, err := netip.ParseAddr(strings.TrimSpace(last))
-	if err != nil {
-		return netip.Addr{}, false
-	}
-	return a.Unmap().WithZone(""), true
-}
-
-func isTrusted(a netip.Addr, trusted []netip.Prefix) bool {
-	for _, p := range trusted {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
 }

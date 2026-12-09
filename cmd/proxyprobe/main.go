@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"proxyprobe/internal/clientip"
 	"proxyprobe/internal/config"
 	"proxyprobe/internal/echo"
 )
@@ -55,7 +56,7 @@ func runEcho(log *slog.Logger, _ io.Writer) int {
 		log.Error("config", "err", err)
 		return 1
 	}
-	trusted, err := echo.ParsePrefixes(cfg.EchoTrustedProxies)
+	trusted, err := clientip.ParsePrefixes(cfg.EchoTrustedProxies)
 	if err != nil {
 		log.Error("config", "err", err)
 		return 1
