@@ -76,6 +76,11 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 	}
 	wg.Wait()
 
+	// A cancelled item has no verdict: every probe would only look failed.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	byName := map[string]probed{}
 	for _, p := range results {
 		byName[p.res.Protocol] = p
@@ -237,6 +242,9 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 		okServices, selected = row.Services.OK, row.Services.Total
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	row.Score, row.ScoreBreakdown = rating.Score(mode, sv.typ, row.Blacklists.Count, okServices, selected)
 	row.Stage = StageDone
 	slog.Debug("item checked", "check", j.CheckID, "proxy", proxy, "alive", true)

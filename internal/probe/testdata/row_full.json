@@ -10,7 +10,7 @@
  "exitIpV4":"130.41.173.156","exitIpV6":null,"ipv6Capable":false,"tlsIntercepted":false,
  "geo":{"countryCode":"MX","country":"Mexico","region":"Jalisco","city":"Guadalajara","asn":12345,"org":"x"},
  "ipType":"residential",
- "blacklists":{"count":0,"lists":[],"ip":"130.41.173.156","limitedData":false},
+ "blacklists":{"count":0,"lists":[{"name":"l","category":"spam"}],"ip":"130.41.173.156","limitedData":false},
  "services":{"ok":10,"total":11,"items":[
    {"code":"google","ok":true,"latencyMs":700,"status":200}]},
  "scoreBreakdown":{"type":0.5,"reputation":2.0,"services":1.8}}

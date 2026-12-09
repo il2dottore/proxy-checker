@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -41,6 +42,7 @@ type pipeEnv struct {
 	mu       sync.Mutex
 	paths    map[string]int
 	dualIP   string
+	svcHit   chan struct{} // when set, service pages signal here and then hang
 }
 
 func newPipeEnv(t *testing.T) *pipeEnv {
@@ -53,6 +55,14 @@ func newPipeEnv(t *testing.T) *pipeEnv {
 		pe.mu.Unlock()
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/svc/"):
+			if pe.svcHit != nil {
+				select {
+				case pe.svcHit <- struct{}{}:
+				default:
+				}
+				<-r.Context().Done()
+				return
+			}
 			if r.URL.Path == "/svc/3" {
 				w.WriteHeader(http.StatusForbidden)
 				return
@@ -173,8 +183,8 @@ func sameKeys(t *testing.T, path string, golden, actual any) {
 				t.Errorf("%s: unexpected key %q", path, k)
 				continue
 			}
-			if gv == nil && av != nil {
-				// null in the golden: a variant that may carry an object.
+			if (gv == nil) != (av == nil) {
+				t.Errorf("%s.%s: null mismatch (golden %v, actual %v)", path, k, gv, av)
 				continue
 			}
 			sameKeys(t, path+"."+k, gv, av)
@@ -215,6 +225,11 @@ func TestPipelineFullAlive(t *testing.T) {
 	require.NotNil(t, done.DisplayProtocol)
 	assert.Equal(t, "socks5", *done.DisplayProtocol)
 	assert.True(t, done.Protocols["http"].OK)
+	for name, po := range done.Protocols {
+		if po.OK {
+			assert.Nil(t, po.Error, name)
+		}
+	}
 	assert.True(t, done.Protocols["socks5"].OK)
 	assert.Equal(t, p.HostPort(), done.Proxy)
 	require.NotNil(t, done.ExitIPV4)
@@ -332,4 +347,60 @@ func TestPipelineNoCredentialLeak(t *testing.T) {
 	assert.NotContains(t, string(raw), "hunter2")
 	assert.NotContains(t, logs.String(), "hunter2")
 	assert.NotEmpty(t, logs.String())
+}
+
+func TestPipelineBlacklistHitShape(t *testing.T) {
+	pe := newPipeEnv(t)
+	p := proxyOf(newSocks5Proxy(t, "", ""), "socks5")
+	in := fakeIntel(nil)
+	in.Blacklist = func(ip netip.Addr) blacklist.Result {
+		return blacklist.Result{IP: ip, Hits: []blacklist.Hit{{Name: "l1", Category: "spam"}}}
+	}
+	rows := runRows(t, pe, job(p, rating.Light, nil), in)
+	require.Len(t, rows, 2)
+	require.Equal(t, 1, rows[1].Blacklists.Count)
+
+	goldenRaw, err := os.ReadFile("testdata/row_full.json")
+	require.NoError(t, err)
+	var g map[string]any
+	require.NoError(t, json.Unmarshal(goldenRaw, &g))
+	raw, err := json.Marshal(rows[1].Blacklists)
+	require.NoError(t, err)
+	var a any
+	require.NoError(t, json.Unmarshal(raw, &a))
+	sameKeys(t, "blacklists", g["blacklists"], a)
+	lists := a.(map[string]any)["lists"].([]any)
+	require.Len(t, lists, 1)
+	assert.Equal(t, map[string]any{"name": "l1", "category": "spam"}, lists[0])
+}
+
+func TestPipelineCancelDuringProtocols(t *testing.T) {
+	pe := newPipeEnv(t)
+	// A proxy that accepts and never answers keeps every probe pending.
+	ap := startListener(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(200 * time.Millisecond); cancel() }()
+	var rows []Row
+	j := job(proxyOf(ap, ""), rating.Full, pe.services)
+	j.Settings.TimeoutSec = 30
+	err := pe.env.Run(ctx, j, fakeIntel(nil), nil, func(r Row) error { rows = append(rows, r); return nil })
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, rows)
+}
+
+func TestPipelineCancelDuringServices(t *testing.T) {
+	pe := newPipeEnv(t)
+	pe.svcHit = make(chan struct{}, 1)
+	p := proxyOf(newSocks5Proxy(t, "", ""), "socks5")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { <-pe.svcHit; cancel() }()
+	var rows []Row
+	j := job(p, rating.Full, pe.services)
+	j.Settings.TimeoutSec = 30
+	err := pe.env.Run(ctx, j, fakeIntel(nil), nil, func(r Row) error { rows = append(rows, r); return nil })
+	require.ErrorIs(t, err, context.Canceled)
+	for _, r := range rows {
+		assert.NotEqual(t, "done", r.Stage)
+	}
 }
