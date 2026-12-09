@@ -19,7 +19,7 @@ func TestRunUnknown(t *testing.T) {
 }
 
 func TestRunStubs(t *testing.T) {
-	for _, cmd := range []string{"api", "worker", "scheduler", "judge"} {
+	for _, cmd := range []string{"api", "scheduler", "judge"} {
 		t.Run(cmd, func(t *testing.T) {
 			var out, errb bytes.Buffer
 			assert.Equal(t, 2, run([]string{cmd}, &out, &errb))
@@ -44,4 +44,32 @@ func TestRunHelp(t *testing.T) {
 			assert.Empty(t, errb.String())
 		})
 	}
+}
+
+// clearWorkerEnv makes sure no worker setting leaks in from the environment.
+func clearWorkerEnv(t *testing.T) {
+	for _, k := range []string{"DATABASE_URL", "CREDENTIALS_KEY", "ECHO_URL", "ECHO_URL_V4", "ECHO_URL_V6", "REDIS_URL"} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestRunWorkerMissingEnv(t *testing.T) {
+	clearWorkerEnv(t)
+	var out, errb bytes.Buffer
+	assert.Equal(t, 1, run([]string{"worker"}, &out, &errb))
+	assert.Contains(t, errb.String(), "DATABASE_URL")
+}
+
+func TestRunWorkerBadCredentialsKey(t *testing.T) {
+	clearWorkerEnv(t)
+	const key = "c2hvcnQta2V5LXRoYXQtbXVzdC1ub3QtbGVhaw=="
+	t.Setenv("DATABASE_URL", "postgres://u:p@127.0.0.1:1/db")
+	t.Setenv("CREDENTIALS_KEY", key)
+	t.Setenv("ECHO_URL", "https://echo.example.invalid/")
+	t.Setenv("ECHO_URL_V4", "https://v4.echo.example.invalid/")
+	t.Setenv("ECHO_URL_V6", "https://v6.echo.example.invalid/")
+	var out, errb bytes.Buffer
+	assert.Equal(t, 1, run([]string{"worker"}, &out, &errb))
+	assert.Contains(t, errb.String(), "secret")
+	assert.NotContains(t, errb.String(), key, "the key is never logged")
 }

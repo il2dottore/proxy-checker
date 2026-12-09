@@ -10,4 +10,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/proxyprobe /proxyprobe
+# Source lists the worker reads; the relative data/... defaults resolve from /.
+COPY data/ /data/
+WORKDIR /
 ENTRYPOINT ["/proxyprobe"]

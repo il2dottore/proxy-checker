@@ -24,6 +24,11 @@ type Env struct {
 	EchoRoots                     *x509.CertPool // system roots plus an optional extra CA
 	UserAgent                     string
 
+	// Acquire, when set, is called before every outbound probe and the
+	// returned release after it, so a caller can bound concurrent probes.
+	// Nil means no limit.
+	Acquire func(ctx context.Context) (release func(), err error)
+
 	// proxyRoots overrides the roots an HTTPS proxy's own certificate is
 	// verified against (nil means the system roots); tests inject it.
 	proxyRoots *x509.CertPool

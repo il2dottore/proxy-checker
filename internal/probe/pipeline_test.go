@@ -404,3 +404,67 @@ func TestPipelineCancelDuringServices(t *testing.T) {
 		assert.NotEqual(t, "done", r.Stage)
 	}
 }
+
+// slotCounter is an Acquire hook that counts slots and enforces a limit.
+type slotCounter struct {
+	sem                     chan struct{}
+	mu                      sync.Mutex
+	acquired, released, max int
+	held                    int
+}
+
+func newSlotCounter(limit int) *slotCounter {
+	return &slotCounter{sem: make(chan struct{}, limit)}
+}
+
+func (s *slotCounter) Acquire(ctx context.Context) (func(), error) {
+	select {
+	case s.sem <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	s.mu.Lock()
+	s.acquired++
+	s.held++
+	s.max = max(s.max, s.held)
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			s.released++
+			s.held--
+			s.mu.Unlock()
+			<-s.sem
+		})
+	}, nil
+}
+
+func TestPipelineHoldsSlotPerProbe(t *testing.T) {
+	pe := newPipeEnv(t)
+	sc := newSlotCounter(2)
+	pe.env.Acquire = sc.Acquire
+	p := proxyOf(newMuxProxy(t), "")
+	rows := runRows(t, pe, job(p, rating.Full, pe.services), fakeIntel(nil))
+	require.Len(t, rows, 2)
+	assert.Equal(t, 10, rows[1].Services.OK)
+	// Four protocol probes, the IPv4 and IPv6 echo lookups and eleven services.
+	assert.Equal(t, 4+2+11, sc.acquired)
+	assert.Equal(t, sc.acquired, sc.released)
+	assert.LessOrEqual(t, sc.max, 2)
+}
+
+func TestPipelineAcquireCancelled(t *testing.T) {
+	pe := newPipeEnv(t)
+	sc := newSlotCounter(1)
+	sc.sem <- struct{}{} // the only slot is taken, so every probe waits
+	pe.env.Acquire = sc.Acquire
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	var rows []Row
+	err := pe.env.Run(ctx, job(proxyOf(newMuxProxy(t), ""), rating.Full, pe.services), fakeIntel(nil), nil,
+		func(r Row) error { rows = append(rows, r); return nil })
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, rows)
+	assert.Zero(t, pe.count("/"))
+}

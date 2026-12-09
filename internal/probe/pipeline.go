@@ -69,6 +69,12 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			release, err := e.slot(ctx)
+			if err != nil {
+				results[i] = probed{res: failedProtocol(ctx, tg, err), tgt: tg}
+				return
+			}
+			defer release()
 			pctx, cancel := withTimeout()
 			defer cancel()
 			results[i] = probed{res: e.ProbeProtocol(pctx, tg, j.Settings.UseHTTP2), tgt: tg}
@@ -163,6 +169,14 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 			if url == "" {
 				return
 			}
+			release, err := e.slot(ctx)
+			if err != nil {
+				if errOut != nil {
+					*errOut = err
+				}
+				return
+			}
+			defer release()
 			c, cancel := withTimeout()
 			defer cancel()
 			ip, err := e.EchoVia(c, best.tgt, url, j.Settings.UseHTTP2)
@@ -224,6 +238,13 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				release, err := e.slot(ctx)
+				if err != nil {
+					ei := ErrorFor(Classify(ctx, err))
+					out[i] = ServiceResult{Code: svc.Code, Err: &ei}
+					return
+				}
+				defer release()
 				c, cancel := withTimeout()
 				defer cancel()
 				out[i] = e.ProbeService(c, best.tgt, svc, j.Settings.UseHTTP2, th)
@@ -249,6 +270,26 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 	row.Stage = StageDone
 	slog.Debug("item checked", "check", j.CheckID, "proxy", proxy, "alive", true)
 	return emit(row)
+}
+
+// slot takes one probe slot from e.Acquire; without a hook it is free.
+func (e *Env) slot(ctx context.Context) (func(), error) {
+	if e.Acquire == nil {
+		return func() {}, nil
+	}
+	return e.Acquire(ctx)
+}
+
+// failedProtocol is the result of a protocol probe that never ran because no
+// slot could be taken.
+func failedProtocol(ctx context.Context, t Target, err error) ProtocolResult {
+	res := ProtocolResult{Protocol: t.Scheme.String()}
+	if t.Scheme == dialer.SOCKS4A {
+		res.Protocol, res.SOCKS4a = "socks4", true
+	}
+	info := ErrorFor(Classify(ctx, err))
+	res.Err = &info
+	return res
 }
 
 // protocolTargets lists what to probe: the explicit scheme only, else all four.

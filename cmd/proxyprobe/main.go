@@ -17,6 +17,9 @@ import (
 	"proxyprobe/internal/echo"
 )
 
+// shutdownTimeout bounds how long an HTTP server may take to stop.
+const shutdownTimeout = 5 * time.Second
+
 const usage = "usage: proxyprobe <api|worker|scheduler|echo|judge>"
 
 func main() {
@@ -36,7 +39,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "echo":
 		return runEcho(log, stderr)
-	case "api", "worker", "scheduler", "judge":
+	case "worker":
+		return runWorker(log)
+	case "api", "scheduler", "judge":
 		return notImplemented(stderr, args[0])
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s\n", args[0], usage)
@@ -77,7 +82,7 @@ func runEcho(log *slog.Logger, _ io.Writer) int {
 		return 1
 	case <-ctx.Done():
 	}
-	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {
 		log.Error("echo shutdown", "err", err)
