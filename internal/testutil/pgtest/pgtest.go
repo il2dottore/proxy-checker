@@ -18,6 +18,16 @@ import (
 // pool. The test is skipped when Docker is unavailable.
 func Start(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	pool := StartUnmigrated(t)
+	if err := pg.Migrate(context.Background(), pool); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+// StartUnmigrated is Start without applying the migrations.
+func StartUnmigrated(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 	ctx := context.Background()
 	ctr, err := tcpostgres.Run(ctx, "postgres:17",
@@ -42,8 +52,5 @@ func Start(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := pg.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	return pool
 }

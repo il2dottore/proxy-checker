@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -95,4 +96,67 @@ func TestWriteBlacklistStatusNeverSynced(t *testing.T) {
 	var synced *time.Time
 	require.NoError(t, pool.QueryRow(ctx, `SELECT last_synced_at FROM blacklist_source WHERE name='a'`).Scan(&synced))
 	assert.Nil(t, synced)
+}
+
+func TestMigrateConcurrent(t *testing.T) {
+	pool := pgtest.StartUnmigrated(t)
+	ctx := context.Background()
+	const n = 12
+	errs := make(chan error, n)
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		// Each caller gets its own pool, like separate processes would.
+		p, err := pgxpool.New(ctx, pool.Config().ConnString())
+		require.NoError(t, err)
+		t.Cleanup(p.Close)
+		go func() { <-start; errs <- pg.Migrate(ctx, p) }()
+	}
+	close(start)
+	for i := 0; i < n; i++ {
+		require.NoError(t, <-errs)
+	}
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM service_target`).Scan(&count))
+	assert.Equal(t, 11, count)
+}
+
+func TestServicesCacheTTL(t *testing.T) {
+	pool := pgtest.Start(t)
+	ctx := context.Background()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	a := pg.NewServices(pool)
+	pg.SetClock(a, clock)
+	got, err := a.Enabled(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 11)
+
+	_, err = pool.Exec(ctx, `UPDATE service_target SET enabled=false WHERE code='tiktok'`)
+	require.NoError(t, err)
+
+	// Hit: the change stays hidden inside the TTL.
+	now = now.Add(4*time.Minute + 59*time.Second)
+	got, err = a.Enabled(ctx)
+	require.NoError(t, err)
+	assert.Len(t, got, 11)
+
+	// Mutating a returned slice does not corrupt the cache.
+	got[0].Code = "changed"
+	got, err = a.Enabled(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "facebook", got[0].Code)
+
+	// A second caller has its own cache and sees the change at once.
+	b := pg.NewServices(pool)
+	pg.SetClock(b, clock)
+	got, err = b.Enabled(ctx)
+	require.NoError(t, err)
+	assert.Len(t, got, 10)
+
+	// Expiry: after 5 minutes the first caller reloads.
+	now = now.Add(time.Second)
+	got, err = a.Enabled(ctx)
+	require.NoError(t, err)
+	assert.Len(t, got, 10)
 }
