@@ -111,7 +111,7 @@ func (s *server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if v := recover(); v != nil {
-				if v == http.ErrAbortHandler {
+				if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(v)
 				}
 				s.d.Log.Error("panic", "path", r.URL.Path, "panic", v)
@@ -126,7 +126,7 @@ func (s *server) recoverer(next http.Handler) http.Handler {
 func (s *server) paramError(w http.ResponseWriter, _ *http.Request, err error) {
 	var pe *gen.InvalidParamFormatError
 	if errors.As(err, &pe) && pe.ParamName == "checkId" {
-		writeProblem(w, validation("checkId", "must be a UUID version 7").(*problem))
+		writeProblem(w, validation("checkId", "must be a UUID version 7"))
 		return
 	}
 	writeProblem(w, errMalformed)

@@ -73,5 +73,5 @@ func write(path, dbType string, nets []string, rec mmdbtype.Map) error {
 	if err := os.Chmod(tmp, 0o644); err != nil { //nolint:gosec // read by the unprivileged worker
 		return err
 	}
-	return os.Rename(tmp, path)
+	return os.Rename(tmp, path) //nolint:gosec // operator-supplied output dir
 }

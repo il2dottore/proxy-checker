@@ -92,7 +92,7 @@ func (s *Store) encodeItems(proxies []parse.Proxy) ([]any, error) {
 		if p.HasAuth() {
 			it.Cred = s.box.Seal([]byte(p.Username + "\x00" + p.Password))
 		}
-		js, err := json.Marshal(it)
+		js, err := json.Marshal(it) //nolint:gosec // Cred is sealed ciphertext, never plaintext
 		if err != nil {
 			return nil, err
 		}

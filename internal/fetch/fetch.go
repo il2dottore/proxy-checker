@@ -114,7 +114,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, limit int) (parse.Re
 		}
 		return parse.Result{}, wrapFetch(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return parse.Result{}, &fetchError{cause: fmt.Errorf("unexpected status %d", resp.StatusCode)}
@@ -135,7 +135,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, limit int) (parse.Re
 			}
 			return parse.Result{}, wrapFetch(err)
 		}
-		defer zr.Close()
+		defer func() { _ = zr.Close() }()
 		body = zr
 	}
 	res, err := readLines(body, limit, false)

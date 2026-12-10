@@ -86,10 +86,10 @@ func (f fieldErrs) err() error {
 		title: "Invalid request", detail: "One or more fields are invalid", errors: f}
 }
 
-func validation(field, message string) error {
-	var f fieldErrs
-	f.add(field, message)
-	return f.err()
+func validation(field, message string) *problem {
+	return &problem{status: http.StatusUnprocessableEntity, slug: "validation",
+		title: "Invalid request", detail: "One or more fields are invalid",
+		errors: fieldErrs{{Field: field, Message: message}}}
 }
 
 func rateLimited(retryAfter int) error {

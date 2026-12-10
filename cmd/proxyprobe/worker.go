@@ -102,7 +102,7 @@ func echoRoots(caFile string) (*x509.CertPool, error) {
 	if caFile == "" {
 		return pool, nil
 	}
-	pem, err := os.ReadFile(caFile)
+	pem, err := os.ReadFile(caFile) //nolint:gosec // operator-supplied config path
 	if err != nil {
 		return nil, fmt.Errorf("ECHO_CA_FILE: %w", err)
 	}
@@ -276,7 +276,9 @@ func runWorker(log *slog.Logger) int {
 		log.Error("metrics server", "err", err)
 		code = 1
 		cancelWorker()
-		<-workerErr
+		if err := <-workerErr; err != nil && !errors.Is(err, context.Canceled) {
+			log.Error("worker", "err", err)
+		}
 	case err := <-workerErr:
 		if err != nil {
 			log.Error("worker", "err", err)

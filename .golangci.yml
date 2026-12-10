@@ -15,3 +15,7 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec, errcheck]
+      # The API test helpers read and close every response body themselves
+      # before returning the response, so the callers have nothing to close.
+      - path: internal/httpapi/.*_test\.go
+        linters: [bodyclose]
