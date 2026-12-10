@@ -1,0 +1,888 @@
+openapi: 3.1.0
+info:
+  title: ProxyProbe API
+  version: 1.0.0
+  description: |
+    Create proxy checks, follow their results live and read their metadata.
+
+    Every error is an RFC 7807 problem (`application/problem+json`) whose
+    `type` is `urn:proxyprobe:problem:<slug>`. Validation errors carry the
+    offending fields in `errors`.
+
+    A check lives for 30 minutes after it is created. Afterwards its
+    endpoints answer 410 instead of 404, so a client can tell an expired
+    check from one that never existed.
+servers:
+  - url: /api/v1
+tags:
+  - name: checks
+  - name: services
+paths:
+  /services:
+    get:
+      operationId: listServices
+      tags: [services]
+      summary: List the services a check can probe
+      description: The enabled services, in display order. Used to build the custom-mode selection.
+      responses:
+        "200":
+          description: The enabled services.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Service"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /checks/{checkId}:
+    parameters:
+      - $ref: "#/components/parameters/CheckId"
+    post:
+      operationId: createCheck
+      tags: [checks]
+      summary: Create a check from a list or a URL
+      description: |
+        Creates a check with the client-chosen id. Give exactly one of
+        `proxies` and `sourceUrl`.
+
+        With `start: false` the check stays `pending`, so more chunks can be
+        added before it is started; such a create succeeds even when the
+        chunk holds no valid proxy. With `start: true` (the default) a list
+        without a valid proxy is rejected with 422 `no-valid-proxies` and
+        nothing is stored, so the id can be used again.
+
+        Proxies beyond 30,000 per check are dropped and counted in `skipped`.
+        Request bodies are limited to 8 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCheckRequest"
+      responses:
+        "201":
+          description: The check was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateCheckResponse"
+        "400":
+          $ref: "#/components/responses/Malformed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+    get:
+      operationId: getCheck
+      tags: [checks]
+      summary: Read a check's settings and counters
+      responses:
+        "200":
+          description: The check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Check"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /checks/{checkId}/file:
+    parameters:
+      - $ref: "#/components/parameters/CheckId"
+    post:
+      operationId: createCheckFromFile
+      tags: [checks]
+      summary: Create a check from an uploaded file
+      description: |
+        Multipart upload of a plain-text proxy list of at most 5 MB, plus the
+        same settings as a JSON create, as form fields (`services` repeated
+        once per code). The file's content is sniffed and must be plain
+        text, whatever its name or declared type. A file create always
+        starts the check.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CreateCheckFileForm"
+            encoding:
+              services:
+                style: form
+                explode: true
+      responses:
+        "201":
+          description: The check was created and started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateCheckResponse"
+        "400":
+          $ref: "#/components/responses/Malformed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /checks/{checkId}/proxies:
+    parameters:
+      - $ref: "#/components/parameters/CheckId"
+    post:
+      operationId: addProxies
+      tags: [checks]
+      summary: Add proxies to a pending check
+      description: |
+        Adds another chunk to a check that has not started yet. Proxies
+        already in the check are ignored; the check never holds more than
+        30,000. Answers 409 `check-started` once the check is running or
+        done. Request bodies are limited to 8 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddProxiesRequest"
+      responses:
+        "200":
+          description: The chunk was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddProxiesResponse"
+        "400":
+          $ref: "#/components/responses/Malformed"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /checks/{checkId}/start:
+    parameters:
+      - $ref: "#/components/parameters/CheckId"
+    post:
+      operationId: startCheck
+      tags: [checks]
+      summary: Start a pending check
+      description: |
+        Queues the check's proxies for probing. Starting a running check
+        changes nothing. A check without proxies answers 422
+        `no-valid-proxies`; a done check answers 409 `check-state`.
+      responses:
+        "200":
+          description: The check is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /checks/{checkId}/recheck:
+    parameters:
+      - $ref: "#/components/parameters/CheckId"
+    post:
+      operationId: recheckCheck
+      tags: [checks]
+      summary: Run a finished check again
+      description: |
+        Re-runs a done check in place with the same proxies and settings.
+        The run number goes up, stored results and counters are cleared and
+        open streams receive a `reset` line. The expiry is not extended.
+        Any status other than done answers 409 `check-state`.
+      responses:
+        "200":
+          description: The new run is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecheckResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /checks/{checkId}/stream:
+    parameters:
+      - $ref: "#/components/parameters/CheckId"
+    get:
+      operationId: streamCheck
+      tags: [checks]
+      summary: Follow a check's results
+      description: |
+        Newline-delimited JSON, one `StreamLine` per line.
+
+        On open the stream sends a `progress` line and every stored result
+        of the current run, then forwards new lines as they happen. A
+        `heartbeat` line is sent every 15 seconds. A pending check gets only
+        heartbeats until it starts.
+
+        When the check is done the stream sends a final `progress` line and
+        a `done` line, then closes. After a recheck open streams receive
+        `reset` with the new run number; the client clears its rows and
+        counters and keeps reading. A client that saw `done` reconnects to
+        follow a later recheck.
+
+        The stream closes without a `done` line when the check expires.
+      responses:
+        "200":
+          description: The result stream.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-cache
+            X-Accel-Buffering:
+              schema:
+                type: string
+                const: "no"
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamLine"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+components:
+  parameters:
+    CheckId:
+      name: checkId
+      in: path
+      required: true
+      description: The client-generated check id, a UUID version 7.
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Malformed:
+      description: The request body could not be read (`malformed-request`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: No check with this id ever existed (`check-not-found`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Gone:
+      description: The check existed but has expired (`check-expired`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: |
+        The check is in the wrong state: `check-exists` (the id is already
+        used), `check-started` (proxies can no longer be added) or
+        `check-state` (start on a done check, recheck on a check that is not
+        done).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    TooLarge:
+      description: The request body or the uploaded file is too large (`too-large`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnsupportedMediaType:
+      description: The request is not `multipart/form-data` (`unsupported-media-type`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unprocessable:
+      description: |
+        `validation` (see `errors`), `no-valid-proxies`, `invalid-content`
+        (the URL served HTML or JSON), `fetch-failed` (the URL could not be
+        fetched) or `invalid-file` (the upload is not plain text).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RateLimited:
+      description: A rate limit was exceeded (`rate-limited`).
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unavailable:
+      description: A backing service is unreachable (`unavailable`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Internal:
+      description: An unexpected server error (`internal`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    Mode:
+      type: string
+      enum: [light, full, custom]
+      description: |
+        `light` probes protocols, geo, type and blacklists without services
+        or a score. `full` adds every enabled service and a score. `custom`
+        is `full` limited to the services listed in `services`.
+
+    CheckStatus:
+      type: string
+      enum: [pending, running, done]
+
+    Service:
+      type: object
+      required: [code, displayName]
+      properties:
+        code:
+          type: string
+          examples: [google]
+        displayName:
+          type: string
+          examples: [Google]
+
+    CreateCheckRequest:
+      type: object
+      properties:
+        proxies:
+          type: array
+          description: One proxy per entry, in any accepted format. Alternative to `sourceUrl`.
+          items:
+            type: string
+        sourceUrl:
+          type: [string, "null"]
+          description: An http or https URL serving a plain-text proxy list. Alternative to `proxies`.
+        start:
+          type: boolean
+          default: true
+          description: False keeps the check pending so more chunks can be added.
+        mode:
+          $ref: "#/components/schemas/Mode"
+        services:
+          type: array
+          description: Service codes to probe; required and non-empty for `custom`, ignored otherwise.
+          items:
+            type: string
+        timeoutSec:
+          type: integer
+          minimum: 1
+          maximum: 60
+          default: 10
+        useHttp2:
+          type: boolean
+          default: false
+        publish:
+          type: boolean
+          default: false
+          description: Publish working proxies to the public archive.
+        locale:
+          type: string
+          default: en
+          pattern: "^[a-z]{2}(-[A-Z]{2})?$"
+
+    CreateCheckFileForm:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: A plain-text proxy list of at most 5 MB.
+        mode:
+          $ref: "#/components/schemas/Mode"
+        services:
+          type: array
+          items:
+            type: string
+        timeoutSec:
+          type: integer
+          minimum: 1
+          maximum: 60
+          default: 10
+        useHttp2:
+          type: boolean
+          default: false
+        publish:
+          type: boolean
+          default: false
+        locale:
+          type: string
+          default: en
+          pattern: "^[a-z]{2}(-[A-Z]{2})?$"
+
+    CreateCheckResponse:
+      type: object
+      required: [checkId, status, accepted, skipped, invalid, invalidCount, limit, expiresAt, resultsUrl]
+      properties:
+        checkId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/CheckStatus"
+        accepted:
+          type: integer
+          description: New proxies stored by this request.
+        skipped:
+          type: integer
+          description: Proxies dropped because the check is full.
+        invalid:
+          type: array
+          description: The first 1,000 lines that are not proxies, each cut to 200 characters.
+          items:
+            type: string
+        invalidCount:
+          type: integer
+          description: How many lines were not proxies.
+        limit:
+          type: integer
+          description: The most proxies a check can hold.
+          examples: [30000]
+        expiresAt:
+          type: string
+          format: date-time
+        resultsUrl:
+          type: string
+          examples: [/results/0195f3a0-7bff-7f3a-8f3a-123456789abc]
+
+    AddProxiesRequest:
+      type: object
+      required: [proxies]
+      properties:
+        proxies:
+          type: array
+          items:
+            type: string
+
+    AddProxiesResponse:
+      type: object
+      required: [accepted, skipped, invalid, invalidCount, limit]
+      properties:
+        accepted:
+          type: integer
+        skipped:
+          type: integer
+        invalid:
+          type: array
+          description: The first 1,000 lines that are not proxies, each cut to 200 characters.
+          items:
+            type: string
+        invalidCount:
+          type: integer
+        limit:
+          type: integer
+
+    StartResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/CheckStatus"
+
+    RecheckResponse:
+      type: object
+      required: [status, run]
+      properties:
+        status:
+          $ref: "#/components/schemas/CheckStatus"
+        run:
+          type: integer
+          minimum: 2
+
+    Check:
+      type: object
+      required: [checkId, mode, services, timeoutSec, useHttp2, publish, status, run, total, checked, alive, rated, createdAt, expiresAt]
+      properties:
+        checkId:
+          type: string
+          format: uuid
+        mode:
+          $ref: "#/components/schemas/Mode"
+        services:
+          type: array
+          description: The probed service codes; empty for light checks.
+          items:
+            type: string
+        timeoutSec:
+          type: integer
+        useHttp2:
+          type: boolean
+        publish:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/CheckStatus"
+        run:
+          type: integer
+          description: Starts at 1 and goes up with each recheck.
+        total:
+          type: integer
+        checked:
+          type: integer
+        alive:
+          type: integer
+        rated:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    ProblemFieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          examples: [urn:proxyprobe:problem:check-not-found]
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProblemFieldError"
+
+    StreamLine:
+      oneOf:
+        - $ref: "#/components/schemas/ProgressLine"
+        - $ref: "#/components/schemas/ResultLine"
+        - $ref: "#/components/schemas/ResetLine"
+        - $ref: "#/components/schemas/HeartbeatLine"
+        - $ref: "#/components/schemas/DoneLine"
+      discriminator:
+        propertyName: type
+        mapping:
+          progress: "#/components/schemas/ProgressLine"
+          result: "#/components/schemas/ResultLine"
+          reset: "#/components/schemas/ResetLine"
+          heartbeat: "#/components/schemas/HeartbeatLine"
+          done: "#/components/schemas/DoneLine"
+
+    ProgressLine:
+      type: object
+      required: [type, total, checked, alive, rated]
+      properties:
+        type:
+          type: string
+          const: progress
+        total:
+          type: integer
+        checked:
+          type: integer
+        alive:
+          type: integer
+        rated:
+          type: integer
+
+    ResetLine:
+      type: object
+      required: [type, run]
+      description: A recheck started run `run`; clear all rows and counters.
+      properties:
+        type:
+          type: string
+          const: reset
+        run:
+          type: integer
+
+    HeartbeatLine:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: heartbeat
+
+    DoneLine:
+      type: object
+      required: [type]
+      description: Every proxy of the run has its final row; the stream closes after this line.
+      properties:
+        type:
+          type: string
+          const: done
+
+    ResultLine:
+      type: object
+      description: |
+        One proxy's result. A `protocols` row comes first and has `score`,
+        `services` and `scoreBreakdown` null; the `done` row with the same
+        `id` replaces it. Dead proxies have `alive` false, a null score and
+        no geo or type. Only probed protocols appear in `protocols`. The
+        proxy never carries credentials.
+      required: [type, id, run, proxy, stage, alive, score, protocols, displayProtocol, exitIpV4, exitIpV6, ipv6Capable, tlsIntercepted, geo, ipType, blacklists, services, scoreBreakdown]
+      properties:
+        type:
+          type: string
+          const: result
+        id:
+          type: string
+          description: The item id, stable across the rows and runs of one proxy.
+        run:
+          type: integer
+        proxy:
+          type: string
+          description: host:port, IPv6 hosts bracketed.
+          examples: ["1.2.3.4:8080"]
+        stage:
+          type: string
+          enum: [protocols, done]
+        alive:
+          type: boolean
+        score:
+          type: [number, "null"]
+          format: double
+          minimum: 0
+          maximum: 5
+        protocols:
+          type: object
+          description: Keyed by protocol (http, https, socks4, socks5).
+          additionalProperties:
+            $ref: "#/components/schemas/ProtocolResult"
+        displayProtocol:
+          type: [string, "null"]
+        exitIpV4:
+          type: [string, "null"]
+        exitIpV6:
+          type: [string, "null"]
+        ipv6Capable:
+          type: boolean
+        tlsIntercepted:
+          type: boolean
+        geo:
+          oneOf:
+            - $ref: "#/components/schemas/Geo"
+            - type: "null"
+        ipType:
+          oneOf:
+            - $ref: "#/components/schemas/IpType"
+            - type: "null"
+        blacklists:
+          oneOf:
+            - $ref: "#/components/schemas/Blacklists"
+            - type: "null"
+        services:
+          oneOf:
+            - $ref: "#/components/schemas/ServiceResults"
+            - type: "null"
+        scoreBreakdown:
+          oneOf:
+            - $ref: "#/components/schemas/ScoreBreakdown"
+            - type: "null"
+
+    ProtocolResult:
+      type: object
+      required: [ok, latencyMs, exitIp, error]
+      properties:
+        ok:
+          type: boolean
+        latencyMs:
+          type: integer
+        httpVersion:
+          type: string
+          examples: [HTTP/2.0]
+        socks4a:
+          type: boolean
+          description: True when the SOCKS4 proxy accepted a hostname (SOCKS4a).
+        exitIp:
+          type: [string, "null"]
+        error:
+          oneOf:
+            - $ref: "#/components/schemas/ProbeError"
+            - type: "null"
+        geo:
+          $ref: "#/components/schemas/Geo"
+        ipType:
+          $ref: "#/components/schemas/IpType"
+
+    IpType:
+      type: string
+      enum: [mobile, residential, corporate]
+
+    ProbeError:
+      type: object
+      required: [code, text]
+      properties:
+        code:
+          type: string
+          enum: [timeout, conn_refused, auth_required, auth_failed, forbidden, protocol_mismatch, unsupported_address, proxy_refused, conn_error]
+        text:
+          type: string
+          description: Fixed UI text for the code.
+
+    Geo:
+      type: object
+      required: [countryCode, country, region, city, asn, org]
+      properties:
+        countryCode:
+          type: string
+        country:
+          type: string
+        region:
+          type: string
+        city:
+          type: string
+        asn:
+          type: integer
+          format: int64
+        org:
+          type: string
+
+    Blacklists:
+      type: object
+      required: [count, lists, ip, limitedData]
+      properties:
+        count:
+          type: integer
+        lists:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlacklistHit"
+        ip:
+          type: string
+          description: The address that was looked up.
+        limitedData:
+          type: boolean
+          description: True for IPv6-only exits, which few lists cover.
+
+    BlacklistHit:
+      type: object
+      required: [name, category]
+      properties:
+        name:
+          type: string
+        category:
+          type: string
+          enum: [spam, attacks, fraud, anonymiser]
+
+    ServiceResults:
+      type: object
+      required: [ok, total, items]
+      properties:
+        ok:
+          type: integer
+        total:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceResult"
+
+    ServiceResult:
+      type: object
+      required: [code, ok, latencyMs, status]
+      properties:
+        code:
+          type: string
+        ok:
+          type: boolean
+        latencyMs:
+          type: integer
+        status:
+          type: integer
+          description: The HTTP status the service answered with; 0 when no response arrived.
+
+    ScoreBreakdown:
+      type: object
+      required: [type, reputation, services]
+      properties:
+        type:
+          type: number
+          format: double
+        reputation:
+          type: number
+          format: double
+        services:
+          type: number
+          format: double

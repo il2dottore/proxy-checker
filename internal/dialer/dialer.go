@@ -98,7 +98,7 @@ func DialContext(ctx context.Context, p Proxy, o Options, network, addr string) 
 		case errors.Is(err, errNoAddress):
 			return nil, newErr(p, StageConnect, CodeUnsupportedAddress, err)
 		case err != nil:
-			return nil, newErr(p, StageConnect, classify(ctx, err), err)
+			return nil, newErr(p, StageConnect, Classify(ctx, err), err)
 		}
 		host = h
 	}
@@ -199,7 +199,7 @@ func connectProxy(ctx context.Context, p Proxy, o Options) (net.Conn, error) {
 	}
 	conn, err := nd.DialContext(ctx, "tcp", proxyTarget(p))
 	if err != nil {
-		return nil, newErr(p, StageDial, classify(ctx, err), err)
+		return nil, newErr(p, StageDial, Classify(ctx, err), err)
 	}
 	if p.Scheme != HTTPS {
 		return conn, nil
@@ -221,7 +221,7 @@ func connectProxy(ctx context.Context, p Proxy, o Options) (net.Conn, error) {
 	}
 	if err != nil {
 		_ = conn.Close()
-		return nil, newErr(p, StageTLS, classify(ctx, err), err)
+		return nil, newErr(p, StageTLS, Classify(ctx, err), err)
 	}
 	return tc, nil
 }
@@ -243,7 +243,7 @@ func resolve(ctx context.Context, o Options, host string) ([]netip.Addr, error) 
 }
 
 // handshake runs fn on conn under guard and closes conn on any failure.
-// fn returns the stage and code of a failure; code "" means classify(err).
+// fn returns the stage and code of a failure; code "" means Classify(err).
 func handshake(ctx context.Context, p Proxy, conn net.Conn, fn func() (Stage, Code, error)) error {
 	release := guard(ctx, conn)
 	st, code, err := fn()
@@ -258,7 +258,7 @@ func handshake(ctx context.Context, p Proxy, conn net.Conn, fn func() (Stage, Co
 			code = re.code
 		}
 		if code == "" {
-			code = classify(ctx, err)
+			code = Classify(ctx, err)
 		}
 		return newErr(p, st, code, err)
 	}

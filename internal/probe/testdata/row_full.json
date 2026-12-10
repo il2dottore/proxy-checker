@@ -1,0 +1,16 @@
+{"type":"result","id":"9f1c","run":1,"proxy":"1.2.3.4:8080","stage":"done","alive":true,"score":4.3,
+ "protocols":{
+   "http":  {"ok":true,"latencyMs":1590,"httpVersion":"HTTP/2.0","exitIp":"130.41.173.156","error":null,
+             "geo":{"countryCode":"MX","country":"Mexico","region":"Jalisco","city":"Guadalajara","asn":12345,"org":"x"},"ipType":"residential"},
+   "https": {"ok":false,"latencyMs":740,"exitIp":null,"error":{"code":"protocol_mismatch","text":"Protocol error"}},
+   "socks4":{"ok":false,"latencyMs":740,"exitIp":null,"error":{"code":"protocol_mismatch","text":"Protocol error"}},
+   "socks5":{"ok":true,"latencyMs":740,"httpVersion":"HTTP/1.1","exitIp":"130.41.173.156","error":null,
+             "geo":{"countryCode":"MX","country":"Mexico","region":"Jalisco","city":"Guadalajara","asn":12345,"org":"x"},"ipType":"residential"}},
+ "displayProtocol":"socks5",
+ "exitIpV4":"130.41.173.156","exitIpV6":null,"ipv6Capable":false,"tlsIntercepted":false,
+ "geo":{"countryCode":"MX","country":"Mexico","region":"Jalisco","city":"Guadalajara","asn":12345,"org":"x"},
+ "ipType":"residential",
+ "blacklists":{"count":0,"lists":[{"name":"l","category":"spam"}],"ip":"130.41.173.156","limitedData":false},
+ "services":{"ok":10,"total":11,"items":[
+   {"code":"google","ok":true,"latencyMs":700,"status":200}]},
+ "scoreBreakdown":{"type":0.5,"reputation":2.0,"services":1.8}}

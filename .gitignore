@@ -11,3 +11,7 @@ testenv/.data/
 CLAUDE.md
 AGENTS.md
 .claude/
+
+# Private keys for the VPS A data links.
+deploy/app/certs/
+deploy/worker/ca.crt

@@ -4,6 +4,10 @@
 bin
 testenv/.data
 deploy/.env
+deploy/app/certs
+**/.env*
+web/node_modules
+web/.next
 *.mmdb
 plans
 SPECIFICATION.md

@@ -1,0 +1,7 @@
+# Generates the API models and the chi server interface. Run through
+# go generate in internal/httpapi, so the output path is relative to it.
+package: gen
+output: gen/api.gen.go
+generate:
+  models: true
+  chi-server: true

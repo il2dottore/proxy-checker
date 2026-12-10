@@ -1,5 +1,5 @@
-# CI: lint + unit tests on every push and PR, integration tests in the
-# testenv proxy network, multi-arch image pushed to GHCR only from main.
+# CI: lint + unit tests on every push and PR, web checks, integration and
+# browser tests in the testenv proxy network, multi-arch images pushed to GHCR only from main.
 name: ci
 
 on:
@@ -23,7 +23,7 @@ jobs:
           go-version: stable
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          version: v2.15.0
           args: --build-tags integration,live
 
   test:
@@ -45,6 +45,8 @@ jobs:
         run: docker compose -f testenv/compose.yaml up -d --build
       - name: Run integration tests
         run: docker compose -f testenv/compose.yaml run --rm tester
+      - name: Run api and worker end to end
+        run: docker compose -f testenv/compose.yaml run --rm api-it
       - name: Logs on failure
         if: failure()
         run: docker compose -f testenv/compose.yaml logs
@@ -52,8 +54,46 @@ jobs:
         if: always()
         run: docker compose -f testenv/compose.yaml down -v
 
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      # The pnpm version comes from packageManager in web/package.json.
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  e2e:
+    needs: [test, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the stack
+        run: docker compose -f testenv/compose.yaml --profile e2e up -d --build
+      - name: Run browser tests
+        run: docker compose -f testenv/compose.yaml --profile e2e run --rm playwright
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f testenv/compose.yaml --profile e2e logs
+      - name: Tear down
+        if: always()
+        run: docker compose -f testenv/compose.yaml --profile e2e down -v
+
   image:
-    needs: [lint, test, integration]
+    needs: [lint, test, integration, web, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,6 +111,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # deploy/app pulls this image as <owner>/proxy-checker-web.
+      - name: Web image
+        uses: docker/build-push-action@v7
+        with:
+          context: web
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ${{ steps.name.outputs.image }}-web:latest
+            ${{ steps.name.outputs.image }}-web:${{ github.sha }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
       - uses: docker/build-push-action@v7
         with:
           context: .

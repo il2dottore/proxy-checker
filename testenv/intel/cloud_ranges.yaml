@@ -1,0 +1,6 @@
+# Cloud ranges for the testenv worker, served by the feeds container.
+sources:
+  - name: testenv_cloud
+    url: http://feeds/cloud.netset
+    format: netset
+    licence: "Test fixture, no upstream terms"

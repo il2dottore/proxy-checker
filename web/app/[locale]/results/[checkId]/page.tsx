@@ -1,0 +1,118 @@
+"use client";
+
+import { useCallback, useEffect, useMemo } from "react";
+import { useParams } from "next/navigation";
+import { parseAsArrayOf, parseAsInteger, parseAsString, useQueryStates } from "nuqs";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { ExpiredState } from "@/components/results/ExpiredState";
+import { FilterCard } from "@/components/results/FilterCard";
+import { NotFoundState } from "@/components/results/NotFoundState";
+import type { Mode } from "@/components/results/ResultRow";
+import { ResultsTable } from "@/components/results/ResultsTable";
+import { SummaryCard } from "@/components/results/SummaryCard";
+import { TxtList } from "@/components/results/TxtList";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useCheckStream } from "@/lib/stream/useCheckStream";
+import { useRecheck } from "@/lib/stream/useRecheck";
+import { applyFilters, type Filters } from "@/lib/results/filters";
+import { useResultsStore } from "@/stores/results";
+import { useServicesStore } from "@/stores/services";
+
+const filterParsers = {
+  type: parseAsArrayOf(parseAsString).withDefault([]),
+  country: parseAsArrayOf(parseAsString).withDefault([]),
+  protocol: parseAsArrayOf(parseAsString).withDefault([]),
+  service: parseAsArrayOf(parseAsString).withDefault([]),
+  score: parseAsArrayOf(parseAsInteger).withDefault([]),
+};
+
+export default function ResultsPage() {
+  const { checkId } = useParams<{ checkId: string }>();
+  const t = useTranslations("Results");
+  const { status, mode, reconnect } = useCheckStream(checkId);
+  const rows = useResultsStore((s) => {
+    void s.version;
+    return s.selectRows();
+  });
+  const progress = useResultsStore((s) => s.progress);
+  const [query, setQuery] = useQueryStates(filterParsers, { clearOnDefault: true });
+
+  const loadServices = useServicesStore((s) => s.load);
+  const serviceList = useServicesStore((s) => s.services);
+  useEffect(() => {
+    void loadServices();
+  }, [loadServices]);
+  const names = useMemo(
+    () => Object.fromEntries(serviceList.map((s) => [s.code, s.displayName])),
+    [serviceList],
+  );
+
+  // Until the mode is known, mode-dependent parts stay hidden.
+  const effectiveMode: Mode = mode ?? "light";
+  const filters: Filters = useMemo(
+    () => ({
+      type: query.type,
+      country: query.country,
+      protocol: query.protocol,
+      service: effectiveMode === "light" ? [] : query.service,
+      score: query.score,
+    }),
+    [query, effectiveMode],
+  );
+  const alive = useMemo(() => applyFilters(rows, filters), [rows, filters]);
+  const tableRows = useMemo(() => [...alive, ...rows.filter((r) => !r.alive)], [alive, rows]);
+
+  const recheckFailed = useCallback(() => toast.error(t("summary.recheckFailed")), [t]);
+  const { busy, recheck } = useRecheck(checkId, reconnect, recheckFailed);
+
+  if (status === "expired") return <ExpiredState />;
+  if (status === "notfound") return <NotFoundState />;
+
+  return (
+    <div className="space-y-4">
+      <SummaryCard
+        progress={progress}
+        mode={mode}
+        status={status}
+        recheckBusy={busy}
+        onRecheck={() => void recheck()}
+        onReconnect={reconnect}
+      />
+      {mode === null ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("summary.connecting")}
+        </p>
+      ) : (
+        <>
+      <FilterCard
+        rows={rows}
+        filters={filters}
+        mode={effectiveMode}
+        serviceNames={names}
+        onChange={(f) => void setQuery(f)}
+      />
+      <section className="rounded-lg border bg-card p-4">
+        <Tabs defaultValue="table">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <TabsList>
+              <TabsTrigger value="table">{t("tabs.table")}</TabsTrigger>
+              <TabsTrigger value="txt">{t("tabs.txt")}</TabsTrigger>
+            </TabsList>
+            <p className="text-sm text-muted-foreground tabular-nums">
+              {t("found", { count: alive.length })}
+            </p>
+          </div>
+          <TabsContent value="table">
+            <ResultsTable rows={tableRows} mode={effectiveMode} archived={false} serviceNames={names} />
+          </TabsContent>
+          <TabsContent value="txt">
+            <TxtList rows={alive} />
+          </TabsContent>
+        </Tabs>
+      </section>
+        </>
+      )}
+    </div>
+  );
+}

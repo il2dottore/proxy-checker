@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.5rem;
+  --background: #f8f9fb;
+  --foreground: #14171f;
+  --card: #ffffff;
+  --card-foreground: #14171f;
+  --popover: #ffffff;
+  --popover-foreground: #14171f;
+  --primary: #1f4fd8;
+  --primary-foreground: #ffffff;
+  --secondary: #eaeef6;
+  --secondary-foreground: #1d2433;
+  --muted: #eef0f5;
+  --muted-foreground: #565f73;
+  --accent: #e3ebff;
+  --accent-foreground: #14307f;
+  --destructive: #c2261f;
+  --border: #d9dee9;
+  --input: #c9d0de;
+  --ring: #1f4fd8;
+
+  /* Status colours; always paired with a text label. */
+  --status-green: #146c3a;
+  --status-green-bg: #dcf5e5;
+  --status-lightgreen: #3f6b0f;
+  --status-lightgreen-bg: #eaf5cf;
+  --status-amber: #8a5300;
+  --status-amber-bg: #fdecc4;
+  --status-red: #a3201a;
+  --status-red-bg: #fbdcda;
+  --status-none: #4b5365;
+  --status-none-bg: #e6e9f0;
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 6px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}

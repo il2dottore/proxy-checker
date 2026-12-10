@@ -1,6 +1,14 @@
 # Local development stack. Secrets come from deploy/.env (git-ignored; copy .env.example).
 #   docker compose -f deploy/docker-compose.yml up -d
 #   docker compose -f deploy/docker-compose.yml --profile geoip up -d   # + GeoLite2 updates
+#   docker compose -f deploy/docker-compose.yml --profile web up -d     # + web app
+# The site is then at http://localhost (SITE_URL, HTTP_PORT).
+#
+# The worker is off by default. To run it, add both profiles:
+#   docker compose -f deploy/docker-compose.yml --profile geoip --profile worker up -d
+# It needs GeoLite2 credentials in deploy/.env (the geoipupdate service
+# downloads the databases it reads) and real ECHO_URL, ECHO_URL_V4 and
+# ECHO_URL_V6 values pointing at an echo host (see deploy/echo).
 name: proxyprobe-dev
 
 services:
@@ -40,7 +48,7 @@ services:
     environment:
       ECHO_ADDR: ":8080"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
   # Weekly GeoLite2 City + ASN refresh into the geoip volume; the geo
   # loader hot-swaps the files. Needs a free MaxMind account in deploy/.env.
@@ -55,7 +63,79 @@ services:
     volumes:
       - geoip:/usr/share/GeoIP
 
+  api:
+    build: ..
+    image: ghcr.io/${IMAGE_OWNER:-local}/proxy-checker:${TAG:-latest}
+    command: ["api"]
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proxyprobe}?sslmode=disable
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY in deploy/.env}
+      API_ADDR: ":8081"
+      # Caddy is the only client the api sees; it sets X-Forwarded-For.
+      API_TRUSTED_PROXIES: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
+      USER_AGENT: ${USER_AGENT:-ProxyProbe/0.1 (+abuse@example.invalid)}
+      # Loopback and private ranges are refused anyway; list any public
+      # address of this machine here.
+      SSRF_OWN_PREFIXES: ${SSRF_OWN_PREFIXES:-}
+      RATE_LIMIT_CHECKS_PER_HOUR: ${RATE_LIMIT_CHECKS_PER_HOUR:-0}
+      RATE_LIMIT_PROXIES_PER_DAY: ${RATE_LIMIT_PROXIES_PER_DAY:-0}
+      RATE_LIMIT_URL_FETCHES_PER_HOUR: ${RATE_LIMIT_URL_FETCHES_PER_HOUR:-0}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # Needs the GeoLite2 files in the geoip volume (profile geoip), a real echo
+  # host and internet access for the blacklist and cloud-range downloads.
+  worker:
+    profiles: ["worker"]
+    build: ..
+    image: ghcr.io/${IMAGE_OWNER:-local}/proxy-checker:${TAG:-latest}
+    command: ["worker"]
+    restart: on-failure
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proxyprobe}?sslmode=disable
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY in deploy/.env}
+      ECHO_URL: ${ECHO_URL:-}
+      ECHO_URL_V4: ${ECHO_URL_V4:-}
+      ECHO_URL_V6: ${ECHO_URL_V6:-}
+      USER_AGENT: ${USER_AGENT:-ProxyProbe/0.1 (+abuse@example.invalid)}
+      SSRF_OWN_PREFIXES: ${SSRF_OWN_PREFIXES:-}
+    volumes:
+      - geoip:/usr/share/GeoIP:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # The web app lives in web/. Without it, Caddy answers 502 for pages and
+  # still proxies /api.
+  web:
+    profiles: ["web"]
+    build: ../web
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_URL: ${SITE_URL:-http://localhost}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
 volumes:
+  caddy_data:
+  caddy_config:
   pgdata:
   redisdata:
   geoip:

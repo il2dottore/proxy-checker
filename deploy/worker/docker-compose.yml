@@ -1,0 +1,60 @@
+# VPS B: the probe worker. It shares the host's network stack, so outbound
+# probes use the host's real IPv4 and IPv6 addresses with no NAT or userland
+# proxy, and it can hold thousands of connections open at once.
+#
+# Postgres and Redis on VPS A are reached over TLS only, verified against the
+# CA certificate at ./ca.crt (see deploy/README.md). APP_HOST must be a name in
+# the server certificate.
+#
+# Docker refuses kernel network sysctls for a container on the host network,
+# so they are set once on the host instead: copy sysctl.conf to
+# /etc/sysctl.d/99-proxyprobe.conf and run `sysctl --system`.
+#
+#   cp ../.env.example ../.env   # then edit
+#   docker compose --env-file ../.env up -d
+name: proxyprobe-worker
+
+services:
+  worker:
+    image: ghcr.io/${IMAGE_OWNER:?set IMAGE_OWNER}/proxy-checker:${TAG:-latest}
+    command: ["worker"]
+    restart: unless-stopped
+    network_mode: host
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+    environment:
+      REDIS_URL: rediss://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@${APP_HOST:?set APP_HOST}:6380/0
+      REDIS_CA_FILE: /certs/ca.crt
+      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@${APP_HOST}:5432/${POSTGRES_DB:-proxyprobe}?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY}
+      ECHO_URL: ${ECHO_URL:?set ECHO_URL}
+      ECHO_URL_V4: ${ECHO_URL_V4:?set ECHO_URL_V4}
+      ECHO_URL_V6: ${ECHO_URL_V6:?set ECHO_URL_V6}
+      USER_AGENT: ${USER_AGENT:?set USER_AGENT}
+      # Our own servers are never probed as a proxy. This matters most here:
+      # VPS B is the one client VPS A's firewall admits to its data ports.
+      SSRF_OWN_PREFIXES: ${SSRF_OWN_PREFIXES:?set SSRF_OWN_PREFIXES to the VPS A, VPS B and echo addresses}
+      WORKER_MAX_INFLIGHT: "5000"
+      METRICS_ADDR: "127.0.0.1:9090"
+    volumes:
+      - geoip:/usr/share/GeoIP:ro
+      - ./ca.crt:/certs/ca.crt:ro
+    depends_on:
+      - geoipupdate
+
+  # Weekly GeoLite2 City + ASN refresh; the worker hot-swaps the files.
+  geoipupdate:
+    image: ghcr.io/maxmind/geoipupdate
+    restart: unless-stopped
+    environment:
+      GEOIPUPDATE_ACCOUNT_ID: ${GEOIPUPDATE_ACCOUNT_ID:?set GEOIPUPDATE_ACCOUNT_ID}
+      GEOIPUPDATE_LICENSE_KEY: ${GEOIPUPDATE_LICENSE_KEY:?set GEOIPUPDATE_LICENSE_KEY}
+      GEOIPUPDATE_EDITION_IDS: GeoLite2-City GeoLite2-ASN
+      GEOIPUPDATE_FREQUENCY: "168"
+    volumes:
+      - geoip:/usr/share/GeoIP
+
+volumes:
+  geoip:

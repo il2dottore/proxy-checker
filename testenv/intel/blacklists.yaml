@@ -1,0 +1,8 @@
+# Blacklist source for the testenv worker: one small list served by the
+# feeds container, so the first sync finishes without internet.
+sources:
+  - name: testenv_list
+    url: http://feeds/blacklist.netset
+    format: netset
+    category: attacks
+    licence: "Test fixture, no upstream terms"

@@ -5,16 +5,17 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"proxyprobe/internal/clientip"
 )
 
 func serve(t *testing.T, trusted []string, method, path, remote, xff string) *httptest.ResponseRecorder {
 	t.Helper()
-	pfx, err := ParsePrefixes(trusted)
+	pfx, err := clientip.ParsePrefixes(trusted)
 	require.NoError(t, err)
 	req := httptest.NewRequest(method, path, nil)
 	req.RemoteAddr = remote
@@ -80,14 +81,6 @@ func TestEchoPaths(t *testing.T) {
 func TestNoTrustedProxiesReturnsPeer(t *testing.T) {
 	assert.Equal(t, "127.0.0.1", ipOf(t, serve(t, nil, "GET", "/", "127.0.0.1:1", "")))
 	assert.Equal(t, "::1", ipOf(t, serve(t, nil, "GET", "/", "[::1]:1", "9.9.9.9")))
-}
-
-func TestParsePrefixes(t *testing.T) {
-	p, err := ParsePrefixes([]string{" 127.0.0.1/32 ", "::1/128", ""})
-	require.NoError(t, err)
-	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128")}, p)
-	_, err = ParsePrefixes([]string{"nope"})
-	assert.Error(t, err)
 }
 
 func TestEchoHTTP2(t *testing.T) {

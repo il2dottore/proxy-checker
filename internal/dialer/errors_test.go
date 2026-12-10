@@ -52,7 +52,7 @@ func TestClassify(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, classify(tc.ctx, tc.err))
+			assert.Equal(t, tc.want, Classify(tc.ctx, tc.err))
 		})
 	}
 }
