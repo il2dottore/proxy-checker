@@ -28,5 +28,55 @@
   "Home": {
     "heading": "Check your proxies online",
     "lead": "Paste a list, upload a file or point to a URL. ProxyProbe connects through every proxy, then reports whether it works, where it exits, how fast it is and how its IP is regarded."
+  },
+  "Checker": {
+    "title": "Your proxies ({count})",
+    "tabs": {
+      "paste": "Paste",
+      "file": "Upload file",
+      "url": "From URL"
+    },
+    "sourceLabel": "Proxy source",
+    "pasteLabel": "Proxy list",
+    "hintTitle": "One proxy per line. Accepted formats:",
+    "hintFormats": "host:port\nuser:pass@host:port\nscheme://host:port\nscheme://user:pass@host:port\nhost:port:user:pass\n[2001:db8::1]:8080",
+    "dropPrompt": "Drop a text file here, or",
+    "dropSelect": "select a file",
+    "dropLimit": "Up to 5 MB",
+    "dropActive": "Release to use this file",
+    "fileChosen": "Selected: {name}",
+    "uploading": "Uploading {pct}%",
+    "urlLabel": "List URL",
+    "urlPlaceholder": "https://example.com/proxies.txt",
+    "urlHelp": "The server downloads the page and reads proxies from its text.",
+    "publish": "Publish working proxies to the public archive",
+    "publishHelp": "When ticked, the proxies that pass are added to the public daily archive. Off by default.",
+    "type": "Check type",
+    "typeHelp": "Full measures protocols, location, address type, blacklists, services and a rating. Light skips services and the rating.",
+    "typeFull": "Full",
+    "typeFullDesc": "Protocols, location, type, blacklists, services and rating",
+    "typeLight": "Light",
+    "typeLightDesc": "Protocols, location, type and blacklists, no services or rating",
+    "timeout": "Timeout",
+    "timeoutHelp": "How long each connection attempt may take before the proxy counts as failed.",
+    "timeoutOption": "{sec} s",
+    "http2": "Use HTTP/2",
+    "http2Help": "Request pages over HTTP/2 when the target supports it.",
+    "advanced": "Advanced settings",
+    "advancedHelp": "Choose which services each working proxy is tested against. At least one must stay ticked.",
+    "servicesLoading": "Loading services",
+    "servicesError": "Could not load the service list.",
+    "servicesRetry": "Try again",
+    "help": "What is this setting?",
+    "start": "Start checking",
+    "starting": "Checking is starting",
+    "errors": {
+      "emptyPaste": "Paste at least one proxy.",
+      "emptyUrl": "Enter the address of a proxy list.",
+      "badUrl": "Enter a full http or https address.",
+      "emptyFile": "Choose a file first.",
+      "fileTooBig": "The file is larger than 5 MB.",
+      "noServices": "Tick at least one service."
+    }
   }
 }
