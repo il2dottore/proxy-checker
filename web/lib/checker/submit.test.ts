@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { submitPaste, type ApiResult, type PostFn, type PostReq, type Settings } from "./submit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { submitFile, submitPaste, submitUrl, type ApiResult, type PostFn, type PostReq, type Settings } from "./submit";
 
 const settings: Settings = { mode: "full", services: [], timeoutSec: 10, useHttp2: false, publish: false, locale: "en" };
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `h${i}.example:80`);
@@ -136,5 +136,121 @@ describe("outcome text", () => {
     expect(successText({ accepted: 5, total: 6, invalid: 1 })).toBe(
       "Sent 5 of 6 proxies for checking (max 30,000 per check) + 1 lines were not valid proxies",
     );
+  });
+});
+
+describe("rate limit on an add chunk", () => {
+  it("still starts the check and reports the rate-limit toast with the id", async () => {
+    const f = fake({ add: [{ status: 429 }] });
+    const r = await submitPaste(lines(4000), settings, deps(f.post));
+    expect(r).toEqual({ ok: false, toast: "Too many requests", checkId: "id-1" });
+    expect(f.calls.map((c) => c.req.kind)).toEqual(["create", "add", "start"]);
+  });
+
+  it("omits the id when the start fails too", async () => {
+    const f = fake({ add: [{ status: 429 }], start: [{ status: 429 }] });
+    expect(await submitPaste(lines(4000), settings, deps(f.post))).toEqual({ ok: false, toast: "Too many requests" });
+  });
+});
+
+describe("submitUrl", () => {
+  it("sends the url with start true and sums total from the counters", async () => {
+    const f = fake({ create: [{ status: 201, data: { accepted: 7, invalidCount: 2, skipped: 1 } }] });
+    const r = await submitUrl("https://x.example/l.txt", settings, deps(f.post));
+    expect(r).toEqual({ ok: true, checkId: "id-1", accepted: 7, total: 10, invalid: 2 });
+    expect(f.calls[0].req).toMatchObject({ kind: "create", body: { sourceUrl: "https://x.example/l.txt", start: true } });
+  });
+
+  const problem = (slug: string, detail?: string): ApiResult => ({
+    status: 422,
+    problem: { type: `urn:proxyprobe:problem:${slug}`, detail },
+  });
+
+  it.each([
+    [problem("invalid-content", "URL returned invalid content (HTML/JSON instead of proxy list)"), "URL returned invalid content (HTML/JSON instead of proxy list)"],
+    [problem("fetch-failed", "Could not fetch the URL"), "Could not fetch the URL"],
+    [problem("invalid-content"), "URL returned invalid content (HTML/JSON instead of proxy list)"],
+    [problem("fetch-failed"), "Could not fetch the URL"],
+    [problem("no-valid-proxies"), "No valid proxies found"],
+    [{ status: 429 } as ApiResult, "Too many requests"],
+  ])("maps failures to a toast %#", async (res, toast) => {
+    const f = fake({ create: [res] });
+    expect(await submitUrl("https://x.example/l.txt", settings, deps(f.post))).toEqual({ ok: false, toast });
+  });
+});
+
+describe("submitFile", () => {
+  class FakeXhr {
+    static last: FakeXhr;
+    upload: { onprogress?: (e: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    status = 0;
+    responseText = "";
+    opened?: { method: string; url: string };
+    sent?: FormData;
+    constructor() {
+      FakeXhr.last = this;
+    }
+    open(method: string, url: string) {
+      this.opened = { method, url };
+    }
+    send(form: FormData) {
+      this.sent = form;
+    }
+  }
+  const file = (size = 10) => new File([new Uint8Array(size)], "p.txt", { type: "text/plain" });
+
+  beforeEach(() => vi.stubGlobal("XMLHttpRequest", FakeXhr));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("rejects a file over 5 MB without sending", async () => {
+    const r = await submitFile(file(5 * 1024 * 1024 + 1), settings, () => {});
+    expect(r).toEqual({ ok: false, toast: "The file is larger than 5 MB" });
+    expect(FakeXhr.last).toBeUndefined();
+  });
+
+  it("posts multipart fields, rounds progress and maps a 201", async () => {
+    const pct: number[] = [];
+    const p = submitFile(file(), { ...settings, mode: "custom", services: ["a", "b"], useHttp2: true }, (n) => pct.push(n));
+    const x = FakeXhr.last;
+    expect(x.opened).toMatchObject({ method: "POST" });
+    expect(x.opened?.url).toMatch(/^\/api\/v1\/checks\/[0-9a-f-]+\/file$/);
+    expect(x.sent?.getAll("services")).toEqual(["a", "b"]);
+    expect(x.sent?.get("mode")).toBe("custom");
+    expect(x.sent?.get("timeoutSec")).toBe("10");
+    expect(x.sent?.get("useHttp2")).toBe("true");
+    expect(x.sent?.get("publish")).toBe("false");
+    expect(x.sent?.get("locale")).toBe("en");
+    expect(x.sent?.get("file")).toBeInstanceOf(File);
+    x.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 3 });
+    x.upload.onprogress?.({ lengthComputable: false, loaded: 1, total: 0 });
+    x.upload.onprogress?.({ lengthComputable: true, loaded: 2, total: 3 });
+    expect(pct).toEqual([33, 67]);
+    x.status = 201;
+    x.responseText = JSON.stringify({ accepted: 4, invalidCount: 1, skipped: 0 });
+    x.onload?.();
+    const r = await p;
+    expect(r).toMatchObject({ ok: true, accepted: 4, total: 5, invalid: 1 });
+  });
+
+  it("maps a problem response and a non-JSON body", async () => {
+    const p = submitFile(file(), settings, () => {});
+    FakeXhr.last.status = 422;
+    FakeXhr.last.responseText = JSON.stringify({ type: "urn:proxyprobe:problem:no-valid-proxies" });
+    FakeXhr.last.onload?.();
+    expect(await p).toEqual({ ok: false, toast: "No valid proxies found" });
+
+    const q = submitFile(file(), settings, () => {});
+    FakeXhr.last.status = 503;
+    FakeXhr.last.responseText = "<html>";
+    FakeXhr.last.onload?.();
+    expect(await q).toEqual({ ok: false, toast: "The checking service is temporarily unavailable" });
+  });
+
+  it("maps a network error to the generic toast", async () => {
+    const p = submitFile(file(), settings, () => {});
+    FakeXhr.last.onerror?.();
+    expect(await p).toEqual({ ok: false, toast: "Something went wrong. Please try again." });
   });
 });

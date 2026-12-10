@@ -93,6 +93,10 @@ export function CheckerCard() {
       }
       if (!out.ok) {
         toast.error(out.toast);
+        if (out.checkId) {
+          setValue("text", "");
+          router.push(`/results/${out.checkId}`);
+        }
         return;
       }
       toast.success(successText(out));

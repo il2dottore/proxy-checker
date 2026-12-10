@@ -15,7 +15,8 @@ export type Settings = {
 
 export type SubmitOutcome =
   | { ok: true; checkId: string; accepted: number; total: number; invalid: number }
-  | { ok: false; toast: string };
+  // checkId is set when the check was still started, so the caller can show its results.
+  | { ok: false; toast: string; checkId?: string };
 
 // ApiResult is a transport-neutral response; status 0 means the request never
 // got an answer (network error).
@@ -152,6 +153,7 @@ export async function submitPaste(
   if (multi) {
     const rest = chunks.slice(1);
     let next = 0;
+    let rateLimited = false;
     const worker = async () => {
       while (next < rest.length) {
         const part = rest[next++];
@@ -160,13 +162,18 @@ export async function submitPaste(
           accepted += counts(res).accepted ?? 0;
           invalid += counts(res).invalidCount ?? 0;
         } else {
+          if (res.status === 429) rateLimited = true;
           invalid += part.length;
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(ADD_CONCURRENCY, rest.length) }, worker));
 
+    // Chunks already stored are still started, so a rate-limited add does not strand them.
     const started = await withRetry(post, { kind: "start", id });
+    if (rateLimited) {
+      return { ok: false, toast: TOAST.rateLimited, ...(started.res.status === 200 ? { checkId: id } : {}) };
+    }
     if (started.res.status !== 200) return { ok: false, toast: toastFor(started.res) };
   }
 
@@ -196,10 +203,8 @@ export async function submitUrl(
   return outcomeFromCreate(id, res);
 }
 
-// submitFile uploads the file as multipart through XHR so progress is reported.
-export function submitFile(file: File, s: Settings, onProgress: (pct: number) => void): Promise<SubmitOutcome> {
-  if (file.size > MAX_FILE_BYTES) return Promise.resolve({ ok: false, toast: TOAST.fileTooBig });
-  const id = v7();
+// buildFileForm lays out the multipart fields of a file create.
+export function buildFileForm(file: File, s: Settings): FormData {
   const form = new FormData();
   form.append("file", file);
   const body = settingsBody(s);
@@ -209,6 +214,25 @@ export function submitFile(file: File, s: Settings, onProgress: (pct: number) =>
   form.append("useHttp2", String(body.useHttp2));
   form.append("publish", String(body.publish));
   form.append("locale", body.locale);
+  return form;
+}
+
+// fileOutcome maps an upload response to an outcome; a non-JSON body counts as an empty problem.
+export function fileOutcome(id: string, status: number, responseText: string): SubmitOutcome {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(responseText);
+  } catch {
+    // keep null
+  }
+  return outcomeFromCreate(id, asResult(status, parsed));
+}
+
+// submitFile uploads the file as multipart through XHR so progress is reported.
+export function submitFile(file: File, s: Settings, onProgress: (pct: number) => void): Promise<SubmitOutcome> {
+  if (file.size > MAX_FILE_BYTES) return Promise.resolve({ ok: false, toast: TOAST.fileTooBig });
+  const id = v7();
+  const form = buildFileForm(file, s);
 
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
@@ -217,15 +241,7 @@ export function submitFile(file: File, s: Settings, onProgress: (pct: number) =>
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };
     xhr.onerror = () => resolve({ ok: false, toast: TOAST.generic });
-    xhr.onload = () => {
-      let parsed: unknown = null;
-      try {
-        parsed = JSON.parse(xhr.responseText);
-      } catch {
-        // a non-JSON body is treated as an empty problem
-      }
-      resolve(outcomeFromCreate(id, asResult(xhr.status, parsed)));
-    };
+    xhr.onload = () => resolve(fileOutcome(id, xhr.status, xhr.responseText));
     xhr.send(form);
   });
 }

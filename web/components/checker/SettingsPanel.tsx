@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TIMEOUT_MAX, TIMEOUT_MIN, TIMEOUT_STEP, type CheckerValues } from "@/lib/checker/schema";
+import { useServicesStore } from "@/stores/services";
 import { ServiceChips } from "./ServiceChips";
 
 function Help({ text }: { text: string }) {
@@ -29,6 +30,7 @@ const timeouts = Array.from({ length: (TIMEOUT_MAX - TIMEOUT_MIN) / TIMEOUT_STEP
 export function SettingsPanel({ readOnly, errorText }: { readOnly: boolean; errorText: (m?: string) => string | undefined }) {
   const t = useTranslations("Checker");
   const { control, formState } = useFormContext<CheckerValues>();
+  const servicesStatus = useServicesStore((st) => st.status);
   const mode = useWatch({ control, name: "mode" });
 
   return (
@@ -129,6 +131,11 @@ export function SettingsPanel({ readOnly, errorText }: { readOnly: boolean; erro
             </CollapsibleTrigger>
             <Help text={t("advancedHelp")} />
           </div>
+          {formState.errors.services && (
+            <p role="alert" className="mt-1 text-sm text-destructive">
+              {servicesStatus === "ready" ? errorText(formState.errors.services.message) : t("servicesUnavailable")}
+            </p>
+          )}
           <CollapsibleContent className="pt-3">
             <Controller
               control={control}
@@ -138,7 +145,6 @@ export function SettingsPanel({ readOnly, errorText }: { readOnly: boolean; erro
                   value={field.value}
                   onChange={field.onChange}
                   readOnly={readOnly}
-                  error={errorText(formState.errors.services?.message)}
                 />
               )}
             />

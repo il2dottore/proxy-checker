@@ -77,6 +77,7 @@
       "emptyFile": "Choose a file first.",
       "fileTooBig": "The file is larger than 5 MB.",
       "noServices": "Tick at least one service."
-    }
+    },
+    "servicesUnavailable": "The service list has not loaded, so a full check cannot start. Wait a moment, retry under Advanced settings, or switch to Light."
   }
 }
