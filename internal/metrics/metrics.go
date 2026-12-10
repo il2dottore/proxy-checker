@@ -49,6 +49,13 @@ var (
 		Help: "Result streams currently open.",
 	})
 
+	// ItemPanics counts queue items whose processing panicked; each one is
+	// finished as a dead, unrated row instead of crashing the worker.
+	ItemPanics = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "proxyprobe_item_panics_total",
+		Help: "Queue items whose processing panicked and was finished as failed.",
+	})
+
 	blacklistSynced atomic.Pointer[func() time.Time]
 
 	blacklistSyncAge = prometheus.NewGaugeFunc(prometheus.GaugeOpts{
@@ -72,6 +79,7 @@ func init() {
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		ProbesTotal, ServiceProbesTotal, QueueDepth, ProbeLatency, blacklistSyncAge, OpenStreams,
+		ItemPanics,
 	)
 }
 

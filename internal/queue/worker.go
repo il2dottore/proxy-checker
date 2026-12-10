@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -147,9 +148,21 @@ func (w *Worker) handle(ctx context.Context, id uuid.UUID, m redis.XMessage) {
 	// The check's expiry ends its items too: rows after it would be dropped.
 	ictx, cancel := context.WithDeadline(ctx, meta.ExpiresAt)
 	defer cancel()
-	err = w.runItem(ictx, job, func(r probe.Row) error { return w.store(ictx, id, run, itemID, r) })
+	var last *probe.Row
+	err = w.runGuarded(ictx, job, func(r probe.Row) error {
+		if err := w.store(ictx, id, run, itemID, r); err != nil {
+			return err
+		}
+		last = &r
+		return nil
+	})
 	switch {
 	case err == nil:
+		w.ack(ctx, id, m.ID)
+	case errors.Is(err, errItemPanicked):
+		// Running the item again would most likely panic again, on every
+		// worker that reclaims it; finish it as failed instead.
+		w.finishPanicked(ctx, id, job, last)
 		w.ack(ctx, id, m.ID)
 	case ctx.Err() != nil:
 		// Shutting down: leave the entry for reclaim.
@@ -162,6 +175,44 @@ func (w *Worker) handle(ctx context.Context, id uuid.UUID, m redis.XMessage) {
 		w.logErr(ctx, "queue: item ran out of time", id, err)
 	default:
 		w.logErr(ctx, "queue: run item", id, err)
+	}
+}
+
+// errItemPanicked reports that running an item panicked.
+var errItemPanicked = errors.New("queue: item panicked")
+
+// runGuarded runs one item and turns a panic in it into errItemPanicked, so
+// one bad item cannot crash the worker. Neither the panic value nor the item
+// is logged, since either may carry the proxy's credentials; the stack holds
+// only code locations and raw words.
+func (w *Worker) runGuarded(ctx context.Context, j probe.Job, emit func(probe.Row) error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			metrics.ItemPanics.Inc()
+			w.Log.Error("queue: item panicked", "check", j.CheckID, "run", j.Run, "stack", string(debug.Stack()))
+			err = errItemPanicked
+		}
+	}()
+	return w.runItem(ctx, j, emit)
+}
+
+// finishPanicked stores a final row for an item whose processing panicked:
+// the last row it emitted, if any, marked done without a rating, or else a
+// dead row with no protocol results. The check can then still finish.
+func (w *Worker) finishPanicked(ctx context.Context, id uuid.UUID, j probe.Job, last *probe.Row) {
+	row := probe.Row{
+		Type: "result", ID: j.Item.ID, Run: j.Run, Proxy: j.Item.Proxy.HostPort(),
+		Protocols: map[string]probe.ProtocolOut{},
+	}
+	if last != nil {
+		row = *last
+		row.Score, row.ScoreBreakdown = nil, nil
+	}
+	row.Stage = probe.StageDone
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ackTimeout)
+	defer cancel()
+	if err := w.store(sctx, id, j.Run, j.Item.ID, row); err != nil {
+		w.logErr(ctx, "queue: store row of panicked item", id, err)
 	}
 }
 

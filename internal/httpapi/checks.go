@@ -486,16 +486,38 @@ func (s *server) StartCheck(w http.ResponseWriter, r *http.Request, id gen.Check
 
 // RecheckCheck re-runs a done check.
 func (s *server) RecheckCheck(w http.ResponseWriter, r *http.Request, id gen.CheckId) {
-	if err := checkID(id); err != nil {
+	if err := s.recheck(w, r, id); err != nil {
 		s.fail(w, r, err)
-		return
+	}
+}
+
+// recheck charges a re-run like a new check of the same size: one check and
+// every proxy in it, from the caller's budgets. Only a done check, which
+// Store.Recheck would accept, spends budget; an unknown, expired or busy
+// check is left for Store.Recheck to refuse.
+func (s *server) recheck(w http.ResponseWriter, r *http.Request, id uuid.UUID) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
+	m, err := s.d.Store.Get(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if m.Status == store.StatusDone {
+		client := s.clientKey(r)
+		if err := s.allow(r.Context(), kindChecks, client, 1); err != nil {
+			return err
+		}
+		if err := s.allow(r.Context(), kindProxies, client, m.Total); err != nil {
+			return err
+		}
 	}
 	meta, err := s.d.Store.Recheck(r.Context(), id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return err
 	}
 	writeJSON(w, http.StatusOK, gen.RecheckResponse{Status: gen.CheckStatus(meta.Status), Run: meta.Run})
+	return nil
 }
 
 // GetCheck returns a check's settings and counters.

@@ -141,3 +141,76 @@ func TestRateLimitURLRejectionKeepsCheckBudget(t *testing.T) {
 	resp, got := e.create(newID(t), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "a URL rejection spends no check: %v", got)
 }
+
+func TestRateLimitIPv6PerSlash64(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, func(d *httpapi.Deps) {
+		d.Limits.ChecksPerHour = 1
+		d.Trusted = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	})
+	body := map[string]any{"proxies": []string{"1.2.3.4:8080"}}
+	resp, got := e.create(newID(t), body, "X-Forwarded-For", "2001:db8:1:2::1")
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", got)
+	resp, data := e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), body, "X-Forwarded-For", "2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+	requireRateLimited(t, resp, data)
+	resp, got = e.create(newID(t), body, "X-Forwarded-For", "2001:db8:1:3::1")
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "another /64 has its own budget: %v", got)
+}
+
+// doneCheck creates a check of the given proxies and finishes every item.
+func (e *env) doneCheck(proxies ...string) string {
+	e.t.Helper()
+	id := newID(e.t)
+	resp, got := e.create(id, map[string]any{"proxies": proxies})
+	require.Equal(e.t, http.StatusCreated, resp.StatusCode, "%v", got)
+	for _, it := range e.enq.Items(id) {
+		e.applyRow(id, it, 1, "done")
+	}
+	return "/api/v1/checks/" + id.String()
+}
+
+func TestRateLimitRecheck(t *testing.T) {
+	t.Parallel()
+	t.Run("checks", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ChecksPerHour = 1 })
+		base := e.doneCheck("1.2.3.4:8080")
+		resp, data := e.do(http.MethodPost, base+"/recheck", nil)
+		requireRateLimited(t, resp, data)
+		resp, data = e.do(http.MethodGet, base, nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+		assert.Equal(t, "done", decode(t, data)["status"], "a refused recheck leaves the check alone")
+	})
+	t.Run("proxies", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ProxiesPerDay = 3 })
+		base := e.doneCheck("1.1.1.1:80", "2.2.2.2:80")
+		resp, data := e.do(http.MethodPost, base+"/recheck", nil)
+		requireRateLimited(t, resp, data)
+		resp, data = e.do(http.MethodGet, base, nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+		assert.Equal(t, "done", decode(t, data)["status"])
+	})
+	t.Run("within budget", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ChecksPerHour = 2; d.Limits.ProxiesPerDay = 4 })
+		base := e.doneCheck("1.1.1.1:80", "2.2.2.2:80")
+		resp, data := e.do(http.MethodPost, base+"/recheck", nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+		resp, data = e.do(http.MethodPost, "/api/v1/checks/"+newID(t).String(), map[string]any{"proxies": []string{"3.3.3.3:80"}})
+		requireRateLimited(t, resp, data)
+	})
+	t.Run("refused recheck is free", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, func(d *httpapi.Deps) { d.Limits.ChecksPerHour = 2 })
+		id := newID(t)
+		resp, got := e.create(id, map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "%v", got)
+		for range 3 {
+			resp, data := e.do(http.MethodPost, "/api/v1/checks/"+id.String()+"/recheck", nil)
+			requireProblem(t, resp, data, http.StatusConflict, "check-state")
+		}
+		resp, got = e.create(newID(t), map[string]any{"proxies": []string{"1.2.3.4:8080"}})
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "a recheck of a running check spends nothing: %v", got)
+	})
+}

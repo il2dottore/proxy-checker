@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/go-redis/redis_rate/v10"
@@ -19,14 +20,24 @@ const (
 )
 
 // clientKey identifies the caller for rate limits: a keyed hash of its
-// address, so raw addresses are never stored. A request from a trusted
-// proxy without a usable X-Forwarded-For shares one budget.
+// address, so raw addresses are never stored. An IPv6 client is keyed by its
+// /64, since one subscriber usually holds a whole /64 and could otherwise
+// rotate addresses for fresh budgets. A request from a trusted proxy without
+// a usable X-Forwarded-For shares one budget.
 func (s *server) clientKey(r *http.Request) string {
-	addr := "unknown"
-	if ip, ok := clientip.From(r, s.d.Trusted); ok {
-		addr = ip.String()
+	return s.d.Box.MAC("ip", []byte(limitAddr(r, s.d.Trusted)))
+}
+
+// limitAddr is the address string a client's budgets are keyed by.
+func limitAddr(r *http.Request, trusted []netip.Prefix) string {
+	ip, ok := clientip.From(r, trusted)
+	if !ok {
+		return "unknown"
 	}
-	return s.d.Box.MAC("ip", []byte(addr))
+	if ip.Is6() && !ip.Is4In6() {
+		return netip.PrefixFrom(ip, 64).Masked().String()
+	}
+	return ip.String()
 }
 
 // limitFor returns the configured limit of a kind; a zero rate means

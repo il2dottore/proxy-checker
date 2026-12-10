@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"proxyprobe/internal/metrics"
 	"proxyprobe/internal/parse"
 	"proxyprobe/internal/probe"
 	"proxyprobe/internal/rating"
@@ -436,3 +438,68 @@ func TestSlots(t *testing.T) {
 	assert.Equal(t, 3, s.Free())
 	assert.Empty(t, s.perCheck, "idle checks leave no semaphore behind")
 }
+
+func TestWorkerSurvivesPanickingItem(t *testing.T) {
+	f := newFixture(t)
+	id := f.newCheck(t, 3, true)
+	var logs strings.Builder
+	var logMu sync.Mutex
+	w := f.worker("w1", 8)
+	w.Log = slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		return logs.Write(p)
+	}), nil))
+	var calls sync.Map
+	before := testutil.ToFloat64(metrics.ItemPanics)
+	w.runItem = func(_ context.Context, j probe.Job, emit func(probe.Row) error) error {
+		calls.Store(j.Item.ID, true)
+		row := probe.Row{Type: "result", ID: j.Item.ID, Run: j.Run, Proxy: j.Item.Proxy.HostPort(), Protocols: map[string]probe.ProtocolOut{}}
+		switch j.Item.Proxy.Host {
+		case "10.0.0.0":
+			panic("boom " + j.Item.Proxy.Password)
+		case "10.0.0.1":
+			// A partial row first, then the panic.
+			row.Stage, row.Alive = probe.StageProtocols, true
+			if err := emit(row); err != nil {
+				return err
+			}
+			panic("boom")
+		}
+		row.Stage, row.Alive = probe.StageDone, true
+		return emit(row)
+	}
+	start(t, w)
+
+	require.Eventually(t, func() bool { return f.status(t, id) == store.StatusDone }, 10*time.Second, 20*time.Millisecond,
+		"a panicking item is finished, so the check still completes")
+	require.Eventually(t, func() bool { return queueLen(t, f, id) == 0 }, 5*time.Second, 10*time.Millisecond,
+		"a panicking item is acknowledged, not left for reclaim")
+	assert.InDelta(t, 2, testutil.ToFloat64(metrics.ItemPanics)-before, 0)
+
+	_, rows, err := f.st.Rows(f.ctx, id)
+	require.NoError(t, err)
+	byProxy := map[string]probe.Row{}
+	for _, raw := range rows {
+		var r probe.Row
+		require.NoError(t, json.Unmarshal(raw, &r))
+		byProxy[r.Proxy] = r
+	}
+	require.Len(t, byProxy, 3)
+	dead := byProxy["10.0.0.0:1080"]
+	assert.Equal(t, probe.StageDone, dead.Stage)
+	assert.False(t, dead.Alive)
+	partial := byProxy["10.0.0.1:1080"]
+	assert.Equal(t, probe.StageDone, partial.Stage)
+	assert.True(t, partial.Alive, "the last emitted row is kept")
+	assert.Nil(t, partial.Score)
+
+	logMu.Lock()
+	defer logMu.Unlock()
+	assert.Contains(t, logs.String(), "queue: item panicked")
+	assert.NotContains(t, logs.String(), "hunter2", "the panic value may hold credentials and is not logged")
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
