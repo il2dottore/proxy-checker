@@ -79,5 +79,148 @@
       "noServices": "Tick at least one service."
     },
     "servicesUnavailable": "The service list has not loaded, so a full check cannot start. Wait a moment, retry under Advanced settings, or switch to Light."
+  },
+  "Results": {
+    "title": "Check results",
+    "summary": {
+      "heading": "{alive} working proxies out of {total} checked",
+      "checking": "Checking…",
+      "done": "Finished",
+      "recheck": "Recheck",
+      "rechecking": "Starting recheck",
+      "recheckFailed": "The recheck could not be started. Try again in a moment.",
+      "checkedBar": "Connection checks: {checked} of {total}",
+      "ratedBar": "Ratings: {rated} of {total}",
+      "connecting": "Connecting…",
+      "reconnect": "Reconnect",
+      "streamError": "Live updates are interrupted. Retrying automatically.",
+      "mode": {
+        "light": "Light check",
+        "full": "Full check",
+        "custom": "Custom check"
+      }
+    },
+    "filters": {
+      "title": "Filters",
+      "clear": "Clear filters",
+      "type": "IP type",
+      "country": "Country",
+      "protocol": "Protocol",
+      "service": "Services that work",
+      "score": "Rating",
+      "scoreBucket5": "5.0"
+    },
+    "tabs": {
+      "table": "Table",
+      "txt": "TXT list"
+    },
+    "found": "Found {count} proxies",
+    "table": {
+      "label": "Proxy results",
+      "empty": "No proxies match yet.",
+      "expand": "Show details for {proxy}",
+      "collapse": "Hide details for {proxy}",
+      "sortBy": "Sort by {column}",
+      "perPage": "Rows per page",
+      "pageOf": "page {page} of {pages}",
+      "first": "First page",
+      "prev": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "checking": "checking…",
+      "none": "—",
+      "ms": "{ms} ms",
+      "tlsIntercepted": "TLS intercepted",
+      "limitedData": "Limited data: this exit uses IPv6, which few blacklists cover.",
+      "cols": {
+        "rating": "Rating",
+        "proxy": "Proxy",
+        "exitIp": "Exit IP",
+        "location": "Location",
+        "type": "Type",
+        "protocols": "Protocols",
+        "latency": "Latency",
+        "blacklists": "Blacklists",
+        "services": "Services"
+      },
+      "working": "Working",
+      "dead": "Not working"
+    },
+    "types": {
+      "mobile": "Mobile",
+      "residential": "Residential",
+      "corporate": "Corporate",
+      "unknown": "Unknown"
+    },
+    "popover": {
+      "scoreTitle": "Rating breakdown",
+      "ipType": "IP type: {value} / 1 ({type})",
+      "blacklists": "Blacklists: {value} / 2 ({n} hits)",
+      "services": "Services: {value} / 2 ({k} unavailable)",
+      "final": "Final: {value}",
+      "howRated": "How the rating works",
+      "blacklistsTitle": "Blacklists",
+      "blacklistIp": "Looked up: {ip}",
+      "notListed": "Not on any blacklist",
+      "servicesTitle": "Services",
+      "works": "Works",
+      "blocked": "Blocked",
+      "noServices": "No services were tested."
+    },
+    "badge": {
+      "blacklistsAria": "{n} blacklist hits",
+      "servicesAria": "{ok} of {total} services work",
+      "servicesText": "{ok} / {total}"
+    },
+    "category": {
+      "spam": "Spam",
+      "attacks": "Attacks",
+      "fraud": "Fraud",
+      "anonymiser": "Anonymisers"
+    },
+    "details": {
+      "main": "Main",
+      "services": "Services",
+      "blacklists": "Blacklists",
+      "protocolOk": "{name}: works",
+      "protocolFail": "{name}: failed",
+      "http": "HTTP version {v}",
+      "exitV4": "Exit IPv4: {ip}",
+      "exitV6": "Exit IPv6: {ip}",
+      "noIp": "none",
+      "subScore": "Sub-score: {value} / 2",
+      "serviceLine": "{name}: {status}",
+      "socks4a": "hostname support"
+    },
+    "dead": {
+      "heading": "{count} not working",
+      "protocolError": "{protocol}: {error}",
+      "noError": "no response"
+    },
+    "txt": {
+      "label": "Working proxies",
+      "copyAll": "Copy all",
+      "download": "Download",
+      "empty": "No working proxies to list.",
+      "copied": "Copied to the clipboard.",
+      "copyFailed": "Copy failed. Select the text and copy it by hand."
+    },
+    "copy": {
+      "copy": "Copy {what}",
+      "copied": "Copied",
+      "failed": "Copy failed"
+    },
+    "expired": {
+      "title": "These results have expired",
+      "body": "Results are kept for 30 minutes after a check is created. Run the check again to get fresh results.",
+      "cta": "Check again",
+      "art": "A faded stopwatch"
+    },
+    "notFound": {
+      "title": "Check not found",
+      "body": "No check exists with this address. It may have been mistyped.",
+      "cta": "Start a check",
+      "art": "A magnifying glass over an empty page"
+    }
   }
 }

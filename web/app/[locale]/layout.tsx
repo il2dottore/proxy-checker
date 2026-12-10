@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { notFound } from "next/navigation";
+import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { BackToTop } from "@/components/BackToTop";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -28,21 +29,23 @@ export default async function LocaleLayout({
     <html lang={locale}>
       <body className="flex min-h-screen flex-col">
         <NextIntlClientProvider>
-          <TooltipProvider>
-            <a
-              href="#main"
-              className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2"
-            >
-              Skip to content
-            </a>
-            <SiteHeader />
-            <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-              {children}
-            </main>
-            <SiteFooter />
-            <Toaster position="top-right" />
-            <BackToTop />
-          </TooltipProvider>
+          <NuqsAdapter>
+            <TooltipProvider>
+              <a
+                href="#main"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2"
+              >
+                Skip to content
+              </a>
+              <SiteHeader />
+              <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+                {children}
+              </main>
+              <SiteFooter />
+              <Toaster position="top-right" />
+              <BackToTop />
+            </TooltipProvider>
+          </NuqsAdapter>
         </NextIntlClientProvider>
       </body>
     </html>
