@@ -1,0 +1,32 @@
+{
+  "Meta": {
+    "siteName": "ProxyProbe",
+    "homeTitle": "ProxyProbe: free online proxy checker",
+    "homeDescription": "Paste a list of HTTP, SOCKS4 or SOCKS5 proxies and see which ones work, where they exit, how fast they are and how clean their IP reputation is.",
+    "ratingTitle": "How the proxy rating works | ProxyProbe",
+    "ratingDescription": "The 0 to 5 proxy rating explained: connection type, IP blacklist reputation and service reachability, with the colour bands used in results.",
+    "privacyTitle": "Privacy policy | ProxyProbe",
+    "privacyDescription": "What ProxyProbe stores when you check proxies, how long it keeps it, and what it never records.",
+    "termsTitle": "Terms of use | ProxyProbe",
+    "termsDescription": "The rules for using ProxyProbe, including the ban on probing infrastructure you do not control."
+  },
+  "Nav": {
+    "home": "Home",
+    "rating": "Rating",
+    "menu": "Open menu",
+    "closeMenu": "Close menu",
+    "main": "Main navigation",
+    "backToTop": "Back to top"
+  },
+  "Footer": {
+    "rights": "All rights reserved.",
+    "privacy": "Privacy",
+    "terms": "Terms",
+    "contact": "Contact",
+    "contactAddress": "abuse@proxyprobe.example"
+  },
+  "Home": {
+    "heading": "Check your proxies online",
+    "lead": "Paste a list, upload a file or point to a URL. ProxyProbe connects through every proxy, then reports whether it works, where it exits, how fast it is and how its IP is regarded."
+  }
+}
