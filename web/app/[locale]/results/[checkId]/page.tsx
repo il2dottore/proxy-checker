@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { parseAsArrayOf, parseAsInteger, parseAsString, useQueryStates } from "nuqs";
 import { useTranslations } from "next-intl";
@@ -13,8 +13,8 @@ import { ResultsTable } from "@/components/results/ResultsTable";
 import { SummaryCard } from "@/components/results/SummaryCard";
 import { TxtList } from "@/components/results/TxtList";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api/client";
 import { useCheckStream } from "@/lib/stream/useCheckStream";
+import { useRecheck } from "@/lib/stream/useRecheck";
 import { applyFilters, type Filters } from "@/lib/results/filters";
 import { useResultsStore } from "@/stores/results";
 import { useServicesStore } from "@/stores/services";
@@ -36,7 +36,6 @@ export default function ResultsPage() {
     return s.selectRows();
   });
   const progress = useResultsStore((s) => s.progress);
-  const [busy, setBusy] = useState(false);
   const [query, setQuery] = useQueryStates(filterParsers, { clearOnDefault: true });
 
   const loadServices = useServicesStore((s) => s.load);
@@ -64,24 +63,8 @@ export default function ResultsPage() {
   const alive = useMemo(() => applyFilters(rows, filters), [rows, filters]);
   const tableRows = useMemo(() => [...alive, ...rows.filter((r) => !r.alive)], [alive, rows]);
 
-  const recheck = useCallback(async () => {
-    setBusy(true);
-    try {
-      const { data, error } = await api.POST("/checks/{checkId}/recheck", {
-        params: { path: { checkId } },
-      });
-      if (error || !data) {
-        toast.error(t("summary.recheckFailed"));
-        return;
-      }
-      useResultsStore.getState().reset(data.run);
-      reconnect();
-    } catch {
-      toast.error(t("summary.recheckFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }, [checkId, reconnect, t]);
+  const recheckFailed = useCallback(() => toast.error(t("summary.recheckFailed")), [t]);
+  const { busy, recheck } = useRecheck(checkId, reconnect, recheckFailed);
 
   if (status === "expired") return <ExpiredState />;
   if (status === "notfound") return <NotFoundState />;
@@ -93,7 +76,7 @@ export default function ResultsPage() {
         mode={mode}
         status={status}
         recheckBusy={busy}
-        onRecheck={recheck}
+        onRecheck={() => void recheck()}
         onReconnect={reconnect}
       />
       {mode === null ? (

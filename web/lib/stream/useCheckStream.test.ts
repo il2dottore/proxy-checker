@@ -90,6 +90,7 @@ describe("useCheckStream", () => {
     fetchMock
       .mockResolvedValueOnce(meta())
       .mockResolvedValueOnce(body([json(row("a")), json(row("b"))], true))
+      .mockResolvedValueOnce(meta()) // asked right after the failure: still live
       .mockResolvedValueOnce(meta())
       .mockResolvedValueOnce(
         body([json(row("a")), json(row("b")), json(row("c")), json({ type: "done" })]),
@@ -110,12 +111,38 @@ describe("useCheckStream", () => {
     fetchMock
       .mockResolvedValueOnce(meta())
       .mockResolvedValueOnce(body([], true))
+      .mockResolvedValueOnce(meta())
       .mockResolvedValueOnce(meta(410));
     const { result } = renderHook(() => useCheckStream("c1"));
     await tick(50);
+    expect(result.current.status).toBe("error");
     await tick(1000);
     expect(result.current.status).toBe("expired");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("moves to expired without a disconnect toast when the stream closes at expiry", async () => {
+    fetchMock
+      .mockResolvedValueOnce(meta())
+      .mockResolvedValueOnce(body([json(row("a"))]))
+      .mockResolvedValueOnce(meta(410));
+    const { result } = renderHook(() => useCheckStream("c1"));
+    await tick(50);
+    expect(result.current.status).toBe("expired");
+    expect(toast.error).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(useResultsStore.getState().rows.size).toBe(1);
+  });
+
+  it("moves to notfound without a disconnect toast when the check is gone", async () => {
+    fetchMock
+      .mockResolvedValueOnce(meta())
+      .mockResolvedValueOnce(body([], true))
+      .mockResolvedValueOnce(meta(404));
+    const { result } = renderHook(() => useCheckStream("c1"));
+    await tick(50);
+    expect(result.current.status).toBe("notfound");
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("applies rows in 100 ms batches", async () => {

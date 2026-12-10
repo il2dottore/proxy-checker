@@ -127,6 +127,19 @@ export function useCheckStream(checkId: string): {
         } catch {
           if (signal.aborted) return;
           flush();
+          // The server closes the stream when the check expires. Ask before
+          // calling it an interruption, so an expired or deleted check moves
+          // straight to its own state without a reconnect toast.
+          if (meta === "ok") {
+            const now = await checkMeta(checkId, signal, (m) =>
+              setKnown({ id: checkId, mode: m }),
+            );
+            if (signal.aborted) return;
+            if (now === "expired" || now === "notfound") {
+              setStatus(now);
+              return;
+            }
+          }
           setStatus("error");
           if (!toasted) {
             toasted = true;
