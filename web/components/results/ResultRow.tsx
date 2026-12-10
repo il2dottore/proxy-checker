@@ -15,17 +15,9 @@ import { exitIp, flagEmoji, workingProtocols } from "./format";
 import { RowDetails } from "./RowDetails";
 import { ScorePopover } from "./ScorePopover";
 import { ServicesPopover } from "./ServicesPopover";
+import { Trunc } from "./Trunc";
 
 export type Mode = "light" | "full" | "custom";
-
-// Trunc shortens a long value with an ellipsis; the title tooltip carries the full text.
-function Trunc({ value, className }: { value: string; className?: string }) {
-  return (
-    <span title={value} className={`inline-block max-w-[16ch] truncate align-bottom ${className ?? ""}`}>
-      {value}
-    </span>
-  );
-}
 
 function Dash() {
   const t = useTranslations("Results.table");

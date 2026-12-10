@@ -1,19 +1,29 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import messages from "@/messages/en.json";
 import { row } from "@/lib/results/fixtures";
 import type { ResultRow } from "@/lib/results/types";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ResultsTable } from "./ResultsTable";
+
+class StubResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal("ResizeObserver", StubResizeObserver);
 
 afterEach(cleanup);
 
 function renderTable(rows: ResultRow[], mode: "light" | "full" | "custom" = "full") {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <ResultsTable rows={rows} mode={mode} archived={false} />
+      <TooltipProvider>
+        <ResultsTable rows={rows} mode={mode} archived={false} />
+      </TooltipProvider>
     </NextIntlClientProvider>,
   );
 }
@@ -87,6 +97,14 @@ describe("ResultsTable pagination", () => {
 });
 
 describe("ResultsTable rows", () => {
+  it("makes a truncated proxy focusable and shows the full value in a tooltip", async () => {
+    renderTable([row("a", { proxy: "[2001:db8:aaaa:bbbb:cccc::1]:8080" })]);
+    const cell = screen.getByTestId("proxy-cell").querySelector("[tabindex='0']") as HTMLElement;
+    expect(cell).not.toBeNull();
+    act(() => cell.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("[2001:db8:aaaa:bbbb:cccc::1]:8080");
+  });
+
   it("shows the error text for a dead row and no geo", () => {
     const dead = row("d", {
       proxy: "5.5.5.5:99",

@@ -30,13 +30,12 @@ const filterParsers = {
 export default function ResultsPage() {
   const { checkId } = useParams<{ checkId: string }>();
   const t = useTranslations("Results");
-  const { status, reconnect } = useCheckStream(checkId);
+  const { status, mode, reconnect } = useCheckStream(checkId);
   const rows = useResultsStore((s) => {
     void s.version;
     return s.selectRows();
   });
   const progress = useResultsStore((s) => s.progress);
-  const [mode, setMode] = useState<Mode | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useQueryStates(filterParsers, { clearOnDefault: true });
 
@@ -50,21 +49,8 @@ export default function ResultsPage() {
     [serviceList],
   );
 
-  // The check's mode decides whether rating and service columns exist at all.
-  useEffect(() => {
-    let live = true;
-    api
-      .GET("/checks/{checkId}", { params: { path: { checkId } } })
-      .then(({ data }) => {
-        if (live) setMode(data?.mode ?? "full");
-      })
-      .catch(() => live && setMode("full"));
-    return () => {
-      live = false;
-    };
-  }, [checkId]);
-
-  const effectiveMode: Mode = mode ?? "full";
+  // Until the mode is known, mode-dependent parts stay hidden.
+  const effectiveMode: Mode = mode ?? "light";
   const filters: Filters = useMemo(
     () => ({
       type: query.type,
@@ -104,12 +90,18 @@ export default function ResultsPage() {
     <div className="space-y-4">
       <SummaryCard
         progress={progress}
-        mode={effectiveMode}
+        mode={mode}
         status={status}
         recheckBusy={busy}
         onRecheck={recheck}
         onReconnect={reconnect}
       />
+      {mode === null ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("summary.connecting")}
+        </p>
+      ) : (
+        <>
       <FilterCard
         rows={rows}
         filters={filters}
@@ -136,6 +128,8 @@ export default function ResultsPage() {
           </TabsContent>
         </Tabs>
       </section>
+        </>
+      )}
     </div>
   );
 }

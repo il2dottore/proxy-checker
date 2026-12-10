@@ -20,7 +20,7 @@ export function SummaryCard({
   onReconnect,
 }: {
   progress: Progress;
-  mode: Mode;
+  mode: Mode | null;
   status: StreamStatus;
   recheckBusy: boolean;
   onRecheck: () => void;
@@ -63,7 +63,7 @@ export function SummaryCard({
           </span>
           <progress className={bar} value={progress.checked} max={Math.max(progress.total, 1)} />
         </label>
-        {mode !== "light" && (
+        {mode !== null && mode !== "light" && (
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground tabular-nums">
               {t("ratedBar", { rated: progress.rated, total: progress.alive })}

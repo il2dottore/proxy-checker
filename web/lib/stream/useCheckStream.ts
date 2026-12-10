@@ -30,15 +30,22 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+export type CheckMode = "light" | "full" | "custom";
+
 type Meta = "ok" | "expired" | "notfound" | "failed";
 
-async function checkMeta(id: string, signal: AbortSignal): Promise<Meta> {
+async function checkMeta(
+  id: string,
+  signal: AbortSignal,
+  onMode: (mode: CheckMode) => void,
+): Promise<Meta> {
   try {
     const res = await fetch(`/api/v1/checks/${encodeURIComponent(id)}`, { signal });
     if (res.status === 404) return "notfound";
     if (res.status === 410) return "expired";
     if (!res.ok) return "failed";
-    const meta = (await res.json()) as { run?: number };
+    const meta = (await res.json()) as { run?: number; mode?: CheckMode };
+    if (meta.mode) onMode(meta.mode);
     // A recheck that ran while no stream was open leaves older rows behind.
     const results = useResultsStore.getState();
     if (typeof meta.run === "number" && meta.run > results.run) {
@@ -53,10 +60,15 @@ async function checkMeta(id: string, signal: AbortSignal): Promise<Meta> {
 /** Follows a check's result stream, batching rows and reconnecting on failure. */
 export function useCheckStream(checkId: string): {
   status: StreamStatus;
+  /** The check's mode, or null until the metadata has loaded. */
+  mode: CheckMode | null;
   reconnect(): void;
 } {
   const status = useCheckStreamStore((s) => s.status);
   const [nonce, setNonce] = useState(0);
+  // Keyed by check so a different check never shows the previous check's mode.
+  const [known, setKnown] = useState<{ id: string; mode: CheckMode } | null>(null);
+  const mode = known?.id === checkId ? known.mode : null;
   const reconnect = useCallback(() => setNonce((n) => n + 1), []);
 
   // A different check starts from empty stores.
@@ -83,7 +95,9 @@ export function useCheckStream(checkId: string): {
       let toasted = false;
       setStatus("connecting");
       while (!signal.aborted) {
-        const meta = await checkMeta(checkId, signal);
+        const meta = await checkMeta(checkId, signal, (m) =>
+          setKnown({ id: checkId, mode: m }),
+        );
         if (signal.aborted) return;
         if (meta === "expired" || meta === "notfound") {
           setStatus(meta);
@@ -133,5 +147,5 @@ export function useCheckStream(checkId: string): {
     };
   }, [checkId, nonce]);
 
-  return { status, reconnect };
+  return { status, mode, reconnect };
 }

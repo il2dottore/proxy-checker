@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { PROTOCOL_ORDER } from "./format";
+import { Trunc } from "./Trunc";
 import { CopyButton } from "./CopyButton";
 import type { ResultRow } from "@/lib/results/types";
 
@@ -23,9 +24,7 @@ export function DeadGroup({ rows }: { rows: ResultRow[] }) {
             <li key={r.id} className="px-3 py-2">
               <div className="flex items-center gap-1 font-mono text-xs">
                 <span className="size-2 rounded-full bg-[var(--status-red)]" aria-hidden />
-                <span title={r.proxy} className="max-w-[28ch] truncate">
-                  {r.proxy}
-                </span>
+                <Trunc value={r.proxy} className="max-w-[28ch]" />
                 <CopyButton value={r.proxy} what={r.proxy} />
               </div>
               <ul className="mt-1 space-y-0.5 pl-3 text-muted-foreground">

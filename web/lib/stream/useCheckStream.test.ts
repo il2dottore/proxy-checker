@@ -50,6 +50,27 @@ describe("useCheckStream", () => {
     vi.unstubAllGlobals();
   });
 
+  it("surfaces the check mode from the metadata and keeps it null when unavailable", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ run: 1, mode: "light" }), { status: 200 }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ run: 1, mode: "light" }), { status: 200 }),
+    );
+    fetchMock.mockResolvedValueOnce(body([json({ type: "done" })]));
+    const { result } = renderHook(() => useCheckStream("c-mode"));
+    expect(result.current.mode).toBeNull();
+    await tick(10);
+    expect(result.current.mode).toBe("light");
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response("{}", { status: 500 }));
+    const failing = renderHook(() => useCheckStream("c-nomode"));
+    await tick(10);
+    expect(failing.result.current.mode).toBeNull();
+    expect(failing.result.current.status).toBe("error");
+  });
+
   it("reports expired on 410 and never opens the stream", async () => {
     fetchMock.mockResolvedValue(meta(410));
     const { result } = renderHook(() => useCheckStream("c1"));
