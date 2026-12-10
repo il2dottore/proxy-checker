@@ -15,7 +15,8 @@ import (
 )
 
 // Start runs a postgres:17 container, applies the migrations and returns a
-// pool. The test is skipped when Docker is unavailable.
+// pool. The test is skipped only when Docker is unavailable; a container that
+// fails to start fails the test.
 func Start(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := StartUnmigrated(t)
@@ -38,10 +39,12 @@ func StartUnmigrated(t *testing.T) *pgxpool.Pool {
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
 			WithOccurrence(2).WithStartupTimeout(90*time.Second)),
 	)
-	if err != nil {
-		t.Skipf("postgres container unavailable: %v", err)
-	}
+	// Docker answered above, so a container that fails to start is a real
+	// failure; skipping here would hide it in CI.
 	t.Cleanup(func() { _ = testcontainers.TerminateContainer(ctr) })
+	if err != nil {
+		t.Fatalf("postgres container failed to start: %v", err)
+	}
 
 	dsn, err := ctr.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
