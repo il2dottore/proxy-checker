@@ -1,7 +1,8 @@
 # VPS A: the public site and the data stores. Caddy terminates TLS and
 # routes /api to the api and everything else to the web app. The worker
-# on VPS B reaches Postgres and Redis on DATA_BIND; keep those ports
-# behind a firewall that admits only VPS B.
+# on VPS B reaches Postgres (5432) and Redis (6380) on DATA_BIND, both over
+# TLS only; keep those ports behind a firewall that admits only VPS B. The
+# certificates are described in deploy/README.md and mounted from ./certs.
 #   cp ../.env.example ../.env   # then edit
 #   docker compose --env-file ../.env up -d
 name: proxyprobe-app
@@ -33,8 +34,9 @@ services:
     command: ["api"]
     restart: unless-stopped
     environment:
+      # The api uses the plain listener, which is not published.
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
-      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proxyprobe}?sslmode=disable
+      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proxyprobe}?sslmode=require
       CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY}
       API_ADDR: ":8081"
       # Caddy is the only client the api sees; it sets X-Forwarded-For.
@@ -51,10 +53,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-proxyprobe}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-proxyprobe}
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/certs/server.crt", "-c", "ssl_key_file=/certs/server.key", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     ports:
-      - "${DATA_BIND:-127.0.0.1}:5432:5432"
+      - "${DATA_BIND:?set DATA_BIND}:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./certs/server.key:/certs/server.key:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -64,15 +70,19 @@ services:
   redis:
     image: redis:7
     restart: unless-stopped
-    # AOF persistence, fsync every second; the password protects the port
-    # the worker connects to.
+    # AOF persistence, fsync every second. Port 6379 is plain and stays on the
+    # compose network for the api; 6380 is TLS and the only one published, and
+    # the password protects it. Clients are not asked for certificates.
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD}   # used by the healthcheck
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}", "--tls-port", "6380", "--tls-cert-file", "/certs/server.crt", "--tls-key-file", "/certs/server.key", "--tls-ca-cert-file", "/certs/ca.crt", "--tls-auth-clients", "no"]
     ports:
-      - "${DATA_BIND:-127.0.0.1}:6379:6379"
+      - "${DATA_BIND:?set DATA_BIND}:6380:6380"
     volumes:
       - redisdata:/data
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./certs/server.key:/certs/server.key:ro
+      - ./certs/ca.crt:/certs/ca.crt:ro
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

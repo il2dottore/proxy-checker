@@ -73,10 +73,10 @@ func runAPI(log *slog.Logger) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	ropts, err := redis.ParseURL(cfg.RedisURL)
+	ropts, err := redisOptions(cfg.RedisURL, cfg.RedisCAFile)
 	if err != nil {
-		// The URL may hold a password, so neither it nor the parse error is logged.
-		log.Error("config", "err", "REDIS_URL is not a valid Redis URL")
+		// The error text never holds the URL, which may carry a password.
+		log.Error("config", "err", err)
 		return 1
 	}
 	rdb := redis.NewClient(ropts)

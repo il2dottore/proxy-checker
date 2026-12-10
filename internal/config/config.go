@@ -28,7 +28,10 @@ func Load() (Config, error) {
 
 // Common holds the settings shared by the api and worker processes.
 type Common struct {
-	RedisURL    string `env:"REDIS_URL" envDefault:"redis://localhost:6379/0"`
+	RedisURL string `env:"REDIS_URL" envDefault:"redis://localhost:6379/0"`
+	// RedisCAFile is an extra root certificate for a rediss:// server whose
+	// certificate comes from the operator's own CA.
+	RedisCAFile string `env:"REDIS_CA_FILE"`
 	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
 	// CredentialsKey is the base64 AES-256 key (32 bytes decoded) that
 	// protects proxy credentials in Redis.

@@ -2,6 +2,10 @@
 # probes use the host's real IPv4 and IPv6 addresses with no NAT or userland
 # proxy, and it can hold thousands of connections open at once.
 #
+# Postgres and Redis on VPS A are reached over TLS only, verified against the
+# CA certificate at ./ca.crt (see deploy/README.md). APP_HOST must be a name in
+# the server certificate.
+#
 # Docker refuses kernel network sysctls for a container on the host network,
 # so they are set once on the host instead: copy sysctl.conf to
 # /etc/sysctl.d/99-proxyprobe.conf and run `sysctl --system`.
@@ -21,8 +25,9 @@ services:
         soft: 1048576
         hard: 1048576
     environment:
-      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@${APP_HOST:?set APP_HOST}:6379/0
-      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@${APP_HOST}:5432/${POSTGRES_DB:-proxyprobe}?sslmode=prefer
+      REDIS_URL: rediss://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@${APP_HOST:?set APP_HOST}:6380/0
+      REDIS_CA_FILE: /certs/ca.crt
+      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@${APP_HOST}:5432/${POSTGRES_DB:-proxyprobe}?sslmode=verify-full&sslrootcert=/certs/ca.crt
       CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY}
       ECHO_URL: ${ECHO_URL:?set ECHO_URL}
       ECHO_URL_V4: ${ECHO_URL_V4:?set ECHO_URL_V4}
@@ -32,6 +37,7 @@ services:
       METRICS_ADDR: "127.0.0.1:9090"
     volumes:
       - geoip:/usr/share/GeoIP:ro
+      - ./ca.crt:/certs/ca.crt:ro
     depends_on:
       - geoipupdate
 
