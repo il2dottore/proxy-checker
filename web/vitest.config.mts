@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["**/*.test.ts", "**/*.test.tsx"],
-    exclude: ["node_modules/**", ".next/**"],
+    exclude: ["node_modules/**", ".next/**", "e2e/**"],
     // next-intl imports "next/server" without an extension; inlining lets Vite resolve it.
     server: { deps: { inline: ["next-intl"] } },
   },

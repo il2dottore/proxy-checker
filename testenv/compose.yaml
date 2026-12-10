@@ -3,6 +3,8 @@
 #   docker compose -f testenv/compose.yaml up -d --build
 #   docker compose -f testenv/compose.yaml run --rm tester
 #   docker compose -f testenv/compose.yaml run --rm api-it   # api + worker end to end
+#   docker compose -f testenv/compose.yaml --profile e2e up -d --build
+#   docker compose -f testenv/compose.yaml --profile e2e run --rm playwright   # browser tests
 #   docker compose -f testenv/compose.yaml down -v
 name: proxyprobe-testenv
 
@@ -239,6 +241,124 @@ services:
     networks:
       proxytest: { ipv4_address: 172.31.72.99, ipv6_address: "fd00:7072::99" }
 
+  # The web app behind its own Caddy, as in production: the dev edge config
+  # sends /api to the api and everything else to the web container.
+  web:
+    profiles: ["e2e"]
+    build: ../web
+    networks: [proxytest]
+
+  caddy-app:
+    profiles: ["e2e"]
+    image: caddy:2
+    volumes:
+      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      web: { condition: service_healthy }
+      api: { condition: service_started }
+    networks: [proxytest]
+
+  # A second api whose checks live five seconds, behind its own edge, so a
+  # spec can watch a check expire without shortening the main api's checks.
+  # The override works only because PROXYPROBE_TEST is set.
+  api-short:
+    profiles: ["e2e"]
+    build: ..
+    command: ["api"]
+    environment:
+      <<: *app-env
+      API_ADDR: ":8081"
+      PROXYPROBE_TEST: "1"
+      CHECK_TTL_OVERRIDE: 5s
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    networks:
+      proxytest: { ipv4_address: 172.31.72.40 }
+
+  caddy-short:
+    profiles: ["e2e"]
+    image: caddy:2
+    environment:
+      SITE_URL: http://caddy-short
+    # The edge config names its upstream "api"; this container resolves that
+    # name to the short-lived api.
+    extra_hosts:
+      - "api:172.31.72.40"
+    volumes:
+      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      web: { condition: service_healthy }
+      api-short: { condition: service_started }
+    networks: [proxytest]
+
+  # Plain-HTTP files for the URL-source specs: a proxy list and an HTML page.
+  fixtures:
+    profiles: ["e2e"]
+    image: caddy:2
+    command: ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
+    volumes:
+      - ./e2e/fixtures:/srv:ro
+    networks: [proxytest]
+
+  # Registers the test service the specs probe through every proxy. It retries
+  # until the api has created the table.
+  e2e-seed:
+    profiles: ["e2e"]
+    image: postgres:17
+    environment:
+      PGPASSWORD: proxyprobe
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        cat > /tmp/seed.sql <<'SQL'
+        INSERT INTO service_target (code, display_name, probe_url, marker, enabled, sort)
+        VALUES ('testsvc', 'Test service', 'https://echo.test/', '"ip"', true, 1000)
+        ON CONFLICT (code) DO UPDATE
+        SET probe_url = EXCLUDED.probe_url, marker = EXCLUDED.marker, enabled = true;
+        SQL
+        until psql -h postgres -U proxyprobe -d proxyprobe -v ON_ERROR_STOP=1 -f /tmp/seed.sql; do
+          sleep 1
+        done
+    depends_on:
+      postgres: { condition: service_healthy }
+      api: { condition: service_started }
+    networks: [proxytest]
+
+  # Runs the browser specs against the edge on the compose network.
+  # It has its own profile so that "up" starts the stack without running the
+  # specs; "run" starts it by name.
+  playwright:
+    profiles: ["e2e-run"]
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    working_dir: /work
+    environment:
+      CI: "1"
+      # localhost is a secure context for the browser (the clipboard needs
+      # one); it is mapped to the edge container by name.
+      E2E_BASE_URL: http://localhost
+      E2E_EDGE_HOST: caddy-app
+      E2E_SHORT_URL: http://caddy-short
+      E2E_FIXTURES_URL: http://fixtures
+    volumes:
+      - ../web:/work
+      - e2e_modules:/work/node_modules
+    # The image has Node but not pnpm; the version is the one the lockfile uses.
+    command:
+      - sh
+      - -c
+      - npm i -g pnpm@12.28.0 && pnpm install --frozen-lockfile && pnpm exec playwright test
+    depends_on:
+      caddy-app: { condition: service_started }
+      caddy-short: { condition: service_started }
+      fixtures: { condition: service_started }
+      e2e-seed: { condition: service_completed_successfully }
+      worker: { condition: service_started }
+      blackhole: { condition: service_healthy }
+      gost: { condition: service_started }
+      mitmproxy: { condition: service_started }
+    networks: [proxytest]
+
 networks:
   proxytest:
     enable_ipv6: true
@@ -252,3 +372,4 @@ volumes:
   intel:
   gocache:
   gomod:
+  e2e_modules:
