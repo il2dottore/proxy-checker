@@ -119,10 +119,8 @@ test("a URL that serves HTML is refused with a clear message", async ({ page }) 
 });
 
 // A proxy that re-signs HTTPS fails the echo certificate check, so the product
-// reports its protocols as failed, lists it as not working and flags the row
-// in the stream. The "TLS intercepted" badge sits in the table's Protocols
-// column, which lists working proxies only, so a dead row never shows it; the
-// flag is therefore asserted on the stream rather than on the badge.
+// lists it as not working, and the entry there carries the "TLS intercepted"
+// badge so the user sees the real cause.
 for (const http2 of [true, false]) {
   test(`an intercepting proxy is reported as not working and flagged (HTTP/2 ${http2 ? "on" : "off"})`, async ({ page }) => {
     await pasteAndStart(page, MITM_HTTP, { http2 });
@@ -132,6 +130,7 @@ for (const http2 of [true, false]) {
     await expect(page.getByRole("heading", { name: "0 working proxies out of 1 checked" })).toBeVisible();
     await page.getByRole("button", { name: "1 not working" }).click();
     await expect(page.getByText("HTTP: Protocol error")).toBeVisible();
+    await expect(page.getByText("TLS intercepted")).toBeVisible();
 
     const id = page.url().split("/").pop();
     const body = await page.evaluate(async (i) => (await fetch(`/api/v1/checks/${i}/stream`)).text(), id);

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, ShieldAlert } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -15,6 +15,7 @@ import { exitIp, flagEmoji, workingProtocols } from "./format";
 import { RowDetails } from "./RowDetails";
 import { ScorePopover } from "./ScorePopover";
 import { ServicesPopover } from "./ServicesPopover";
+import { TlsInterceptedBadge } from "./TlsInterceptedBadge";
 import { Trunc } from "./Trunc";
 
 export type Mode = "light" | "full" | "custom";
@@ -107,7 +108,6 @@ export function TypeCell({ row }: { row: Row }) {
 }
 
 export function ProtocolsCell({ row }: { row: Row }) {
-  const t = useTranslations("Results.table");
   const list = workingProtocols(row);
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -116,12 +116,7 @@ export function ProtocolsCell({ row }: { row: Row }) {
           {p.toUpperCase()}
         </Badge>
       ))}
-      {row.tlsIntercepted && (
-        <Badge variant="outline" className="border-[var(--status-amber)]/40 bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
-          <ShieldAlert aria-hidden />
-          {t("tlsIntercepted")}
-        </Badge>
-      )}
+      {row.tlsIntercepted && <TlsInterceptedBadge />}
     </span>
   );
 }
