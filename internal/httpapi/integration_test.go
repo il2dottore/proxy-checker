@@ -28,6 +28,7 @@ import (
 const (
 	gostHTTP      = "172.31.72.20:8080"
 	gostHTTPAuth  = "172.31.72.20:8081"
+	gostHTTPS     = "172.31.72.20:8443"
 	gostSocks5    = "172.31.72.20:1081"
 	gostSocks5V6  = "[fd00:7072::20]:1081"
 	tinyproxyHTTP = "172.31.72.22:8888"
@@ -40,6 +41,8 @@ const (
 var submitted = []string{
 	"http://" + gostHTTP,
 	"http://tester:s3cret@" + gostHTTPAuth,
+	// gost serves its own self-signed certificate, as real HTTPS proxies do.
+	"https://" + gostHTTPS,
 	"socks5://" + gostSocks5,
 	"socks5://" + gostSocks5V6,
 	"http://" + tinyproxyHTTP,
@@ -154,9 +157,13 @@ func TestIntegrationCheckEndToEnd(t *testing.T) {
 		}
 		assert.True(t, ok, "%s: testsvc probe failed: %+v", key, r.Services)
 	}
-	for _, k := range []string{gostHTTP, gostSocks5, gostHTTPAuth, gostSocks5V6, tinyproxyHTTP, danteSocks5} {
+	for _, k := range []string{gostHTTP, gostSocks5, gostHTTPAuth, gostHTTPS, gostSocks5V6, tinyproxyHTTP, danteSocks5} {
 		alive(k)
 	}
+	hp, ok := row(gostHTTPS).Protocols["https"]
+	require.True(t, ok, "no https protocol result for gost: %+v", row(gostHTTPS).Protocols)
+	assert.True(t, hp.OK, "gost https: %+v", hp.Error)
+	assert.False(t, row(gostHTTPS).TLSIntercepted)
 
 	assert.True(t, row(mitmHTTP).TLSIntercepted, "mitmproxy must be flagged as intercepting TLS")
 

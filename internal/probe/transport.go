@@ -28,10 +28,6 @@ type Env struct {
 	// returned release after it, so a caller can bound concurrent probes.
 	// Nil means no limit.
 	Acquire func(ctx context.Context) (release func(), err error)
-
-	// proxyRoots overrides the roots an HTTPS proxy's own certificate is
-	// verified against (nil means the system roots); tests inject it.
-	proxyRoots *x509.CertPool
 }
 
 // Target is the proxy to dial with an explicit scheme.
@@ -59,11 +55,10 @@ func (e *Env) NewClient(t Target, useHTTP2 bool, tlsCfg *tls.Config) *http.Clien
 		tlsCfg = &tls.Config{}
 	}
 	p := t.dialerProxy()
+	// ProxyTLS stays nil: an HTTPS proxy's own certificate is usually
+	// self-signed and is not what we verify. The echo's certificate inside the
+	// tunnel is, and that check decides TLS interception.
 	opts := dialer.Options{NetDialer: e.Guard.Dialer(), RemoteDNS: true}
-	if t.Scheme == dialer.HTTPS {
-		// The proxy's own certificate is verified against the system roots.
-		opts.ProxyTLS = &tls.Config{ServerName: t.Proxy.Host, RootCAs: e.proxyRoots}
-	}
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return dialer.DialContext(ctx, p, opts, network, addr)

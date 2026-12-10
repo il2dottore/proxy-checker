@@ -2,11 +2,16 @@ package probe
 
 import (
 	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -111,6 +117,24 @@ func newConnectProxy(t *testing.T) netip.AddrPort {
 }
 
 // newTLSConnectProxy starts an HTTPS proxy (CONNECT inside TLS) presenting cert.
+// selfSignedCert returns a fresh self-signed certificate for 127.0.0.1 that no
+// root pool trusts, like most real HTTPS proxies present.
+func selfSignedCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "self-signed-proxy"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
 func newTLSConnectProxy(t *testing.T, cert tls.Certificate) netip.AddrPort {
 	t.Helper()
 	return startListenerTLS(t, &tls.Config{Certificates: []tls.Certificate{cert}}, connectHandler)

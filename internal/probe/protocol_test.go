@@ -74,23 +74,20 @@ func TestProbeSOCKS4aSendsHostname(t *testing.T) {
 }
 
 func TestProbeHTTPSProxy(t *testing.T) {
-	env := newEnv(t, newEcho(t, false))
-	pcert := newEcho(t, false) // borrowed for its loopback certificate
-	ap := newTLSConnectProxy(t, pcert.TLS.Certificates[0])
-	tg := target(ap, dialer.HTTPS)
+	// The proxy presents a self-signed certificate that no pool trusts; that
+	// must not fail the probe, because only the echo's certificate counts.
+	tg := target(newTLSConnectProxy(t, selfSignedCert(t)), dialer.HTTPS)
 
-	pool := x509.NewCertPool()
-	pool.AddCert(pcert.Certificate())
-	env.proxyRoots = pool
-	res := env.ProbeProtocol(ctx5(t), tg, false)
+	res := newEnv(t, newEcho(t, false)).ProbeProtocol(ctx5(t), tg, false)
 	require.True(t, res.OK, "%+v", res.Err)
 	assert.Equal(t, "https", res.Protocol)
+	assert.False(t, res.TLSIntercepted)
 
-	env.proxyRoots = x509.NewCertPool()
-	res = env.ProbeProtocol(ctx5(t), tg, false)
+	// An echo certificate we do not trust inside the tunnel is interception.
+	res = untrusted(t).ProbeProtocol(ctx5(t), tg, false)
 	require.False(t, res.OK)
-	assert.False(t, res.TLSIntercepted, "a bad proxy certificate is not echo interception")
-	assert.Equal(t, "conn_error", res.Err.Code)
+	assert.True(t, res.TLSIntercepted)
+	assert.Equal(t, "protocol_mismatch", res.Err.Code)
 }
 
 func TestNewClientSetup(t *testing.T) {
