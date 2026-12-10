@@ -17,11 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"proxyprobe/internal/intel/blacklist"
 	"proxyprobe/internal/intel/geo"
+	"proxyprobe/internal/metrics"
 	"proxyprobe/internal/parse"
 	"proxyprobe/internal/rating"
 	"proxyprobe/internal/store"
@@ -467,4 +469,73 @@ func TestPipelineAcquireCancelled(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, rows)
 	assert.Zero(t, pe.count("/"))
+}
+
+// panicEvery makes the first n probes panic, the way a bug in parsing a hostile
+// proxy's reply would.
+func panicEvery(n int) func() {
+	var mu sync.Mutex
+	left := n
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if left > 0 {
+			left--
+			panic("secret-password")
+		}
+	}
+}
+
+func TestPipelineProtocolPanicBecomesFailure(t *testing.T) {
+	pe := newPipeEnv(t)
+	sc := newSlotCounter(2)
+	pe.env.Acquire = sc.Acquire
+	pe.env.beforeProbe = panicEvery(100)
+	before := testutil.ToFloat64(metrics.ItemPanics)
+	rows := runRows(t, pe, job(proxyOf(newMuxProxy(t), ""), rating.Full, pe.services), fakeIntel(nil))
+	require.Len(t, rows, 1)
+	r := rows[0]
+	assert.Equal(t, "done", r.Stage)
+	assert.False(t, r.Alive)
+	require.Len(t, r.Protocols, 4)
+	for name, p := range r.Protocols {
+		assert.False(t, p.OK, name)
+		require.NotNil(t, p.Error, name)
+		assert.Equal(t, "conn_error", p.Error.Code)
+		assert.Equal(t, "Connection error", p.Error.Text)
+	}
+	assert.InDelta(t, 4, testutil.ToFloat64(metrics.ItemPanics)-before, 0)
+	assert.Equal(t, sc.acquired, sc.released, "every slot is released")
+}
+
+func TestPipelineServicePanicBecomesFailure(t *testing.T) {
+	pe := newPipeEnv(t)
+	sc := newSlotCounter(2)
+	pe.env.Acquire = sc.Acquire
+	// The protocol probes run before the partial row is emitted, so only
+	// the service probes panic.
+	var once sync.Once
+	armed := make(chan struct{})
+	pe.env.beforeProbe = func() {
+		select {
+		case <-armed:
+			panic("secret-password")
+		default:
+		}
+	}
+	var rows []Row
+	err := pe.env.Run(context.Background(), job(proxyOf(newMuxProxy(t), ""), rating.Full, pe.services), fakeIntel(nil), nil,
+		func(r Row) error {
+			once.Do(func() { close(armed) }) // the partial row precedes the service probes
+			rows = append(rows, r)
+			return nil
+		})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	r := rows[1]
+	assert.Equal(t, "done", r.Stage)
+	require.NotNil(t, r.Services)
+	assert.Zero(t, r.Services.OK)
+	assert.Len(t, r.Services.Items, 11)
+	assert.Equal(t, sc.acquired, sc.released, "every slot is released")
 }

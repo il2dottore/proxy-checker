@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/netip"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"proxyprobe/internal/intel/blacklist"
 	"proxyprobe/internal/intel/geo"
 	"proxyprobe/internal/intel/iptype"
+	"proxyprobe/internal/metrics"
 	"proxyprobe/internal/rating"
 	"proxyprobe/internal/store"
 	"proxyprobe/internal/store/pg"
@@ -69,6 +71,14 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			// Runs before the deferred release and cancel above, which
+			// still run while the panic unwinds.
+			defer func() {
+				if recover() != nil {
+					notePanic(j, "protocol")
+					results[i] = probed{res: panickedProtocol(tg), tgt: tg}
+				}
+			}()
 			release, err := e.slot(ctx)
 			if err != nil {
 				results[i] = probed{res: failedProtocol(ctx, tg, err), tgt: tg}
@@ -77,6 +87,9 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 			defer release()
 			pctx, cancel := withTimeout()
 			defer cancel()
+			if e.beforeProbe != nil {
+				e.beforeProbe()
+			}
 			results[i] = probed{res: e.ProbeProtocol(pctx, tg, j.Settings.UseHTTP2), tgt: tg}
 		}()
 	}
@@ -238,6 +251,13 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				defer func() {
+					if recover() != nil {
+						notePanic(j, "service")
+						ei := ErrorFor(dialer.CodeConnError)
+						out[i] = ServiceResult{Code: svc.Code, Err: &ei}
+					}
+				}()
 				release, err := e.slot(ctx)
 				if err != nil {
 					ei := ErrorFor(Classify(ctx, err))
@@ -247,6 +267,9 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 				defer release()
 				c, cancel := withTimeout()
 				defer cancel()
+				if e.beforeProbe != nil {
+					e.beforeProbe()
+				}
 				out[i] = e.ProbeService(c, best.tgt, svc, j.Settings.UseHTTP2, th)
 			}()
 		}
@@ -270,6 +293,26 @@ func (e *Env) Run(ctx context.Context, j Job, in Intel, th Throttle, emit func(R
 	row.Stage = StageDone
 	slog.Debug("item checked", "check", j.CheckID, "proxy", proxy, "alive", true)
 	return emit(row)
+}
+
+// notePanic counts and logs a panic recovered in a probe goroutine, which the
+// item's own recover cannot see and which would otherwise end the process. It
+// logs neither the panic value nor the proxy, either of which may carry
+// credentials; the stack holds only code locations and raw words.
+func notePanic(j Job, kind string) {
+	metrics.ItemPanics.Inc()
+	slog.Error("probe: "+kind+" probe panicked", "check", j.CheckID, "run", j.Run, "stack", string(debug.Stack()))
+}
+
+// panickedProtocol is the result of a protocol probe that panicked.
+func panickedProtocol(t Target) ProtocolResult {
+	res := ProtocolResult{Protocol: t.Scheme.String()}
+	if t.Scheme == dialer.SOCKS4A {
+		res.Protocol, res.SOCKS4a = "socks4", true
+	}
+	info := ErrorFor(dialer.CodeConnError)
+	res.Err = &info
+	return res
 }
 
 // slot takes one probe slot from e.Acquire; without a hook it is free.

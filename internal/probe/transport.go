@@ -28,6 +28,10 @@ type Env struct {
 	// returned release after it, so a caller can bound concurrent probes.
 	// Nil means no limit.
 	Acquire func(ctx context.Context) (release func(), err error)
+
+	// beforeProbe, when set, runs inside each probe goroutine just before the
+	// probe itself; tests use it to make a probe panic.
+	beforeProbe func()
 }
 
 // Target is the proxy to dial with an explicit scheme.
