@@ -48,7 +48,7 @@ services:
     environment:
       ECHO_ADDR: ":8080"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
   # Weekly GeoLite2 City + ASN refresh into the geoip volume; the geo
   # loader hot-swaps the files. Needs a free MaxMind account in deploy/.env.
@@ -76,6 +76,12 @@ services:
       # Caddy is the only client the api sees; it sets X-Forwarded-For.
       API_TRUSTED_PROXIES: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
       USER_AGENT: ${USER_AGENT:-ProxyProbe/0.1 (+abuse@example.invalid)}
+      # Loopback and private ranges are refused anyway; list any public
+      # address of this machine here.
+      SSRF_OWN_PREFIXES: ${SSRF_OWN_PREFIXES:-}
+      RATE_LIMIT_CHECKS_PER_HOUR: ${RATE_LIMIT_CHECKS_PER_HOUR:-0}
+      RATE_LIMIT_PROXIES_PER_DAY: ${RATE_LIMIT_PROXIES_PER_DAY:-0}
+      RATE_LIMIT_URL_FETCHES_PER_HOUR: ${RATE_LIMIT_URL_FETCHES_PER_HOUR:-0}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -96,6 +102,7 @@ services:
       ECHO_URL_V4: ${ECHO_URL_V4:-}
       ECHO_URL_V6: ${ECHO_URL_V6:-}
       USER_AGENT: ${USER_AGENT:-ProxyProbe/0.1 (+abuse@example.invalid)}
+      SSRF_OWN_PREFIXES: ${SSRF_OWN_PREFIXES:-}
     volumes:
       - geoip:/usr/share/GeoIP:ro
     depends_on:

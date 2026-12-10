@@ -42,6 +42,12 @@ services:
       # Caddy is the only client the api sees; it sets X-Forwarded-For.
       API_TRUSTED_PROXIES: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
       USER_AGENT: ${USER_AGENT:?set USER_AGENT}
+      # Our own servers are never fetched as a proxy-list URL.
+      SSRF_OWN_PREFIXES: ${SSRF_OWN_PREFIXES:?set SSRF_OWN_PREFIXES to the VPS A, VPS B and echo addresses}
+      # Per-client limits; 0 means unlimited.
+      RATE_LIMIT_CHECKS_PER_HOUR: ${RATE_LIMIT_CHECKS_PER_HOUR:-0}
+      RATE_LIMIT_PROXIES_PER_DAY: ${RATE_LIMIT_PROXIES_PER_DAY:-0}
+      RATE_LIMIT_URL_FETCHES_PER_HOUR: ${RATE_LIMIT_URL_FETCHES_PER_HOUR:-0}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

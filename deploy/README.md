@@ -26,3 +26,25 @@ Postgres runs with `ssl=on`; the worker uses `sslmode=verify-full`. Redis
 serves TLS on 6380 and the worker uses `rediss://` with `REDIS_CA_FILE`. The
 api on VPS A keeps using Redis on its plain port, which is not published.
 `deploy/app/certs/` holds private keys; never commit it.
+
+## Our own addresses (`SSRF_OWN_PREFIXES`)
+
+Probes and proxy-list URL fetches refuse loopback, private and other special
+ranges, but they cannot know which public addresses are ours. Set
+`SSRF_OWN_PREFIXES` in `deploy/.env` to the public IPv4 and IPv6 addresses of
+VPS A, VPS B and the echo host, as comma-separated CIDRs (a single address is
+`/32` or `/128`; a whole IPv6 allocation can be its `/64`). Both
+`deploy/app` and `deploy/worker` refuse to start without it.
+
+This matters most on VPS B: the worker shares the host network and is the one
+client VPS A's firewall admits to Postgres and Redis, so without the list a
+submitted "proxy" pointing at VPS A would be dialled from inside that trust.
+On VPS A it keeps the api's URL fetch away from the server's own public
+address.
+
+## Rate limits
+
+`RATE_LIMIT_CHECKS_PER_HOUR`, `RATE_LIMIT_PROXIES_PER_DAY` and
+`RATE_LIMIT_URL_FETCHES_PER_HOUR` limit each client of the api (IPv6 clients
+are counted per /64). Rechecks count against the checks and proxies budgets
+like new checks. They default to 0, which means unlimited.
