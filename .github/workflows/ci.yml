@@ -45,6 +45,8 @@ jobs:
         run: docker compose -f testenv/compose.yaml up -d --build
       - name: Run integration tests
         run: docker compose -f testenv/compose.yaml run --rm tester
+      - name: Run api and worker end to end
+        run: docker compose -f testenv/compose.yaml run --rm api-it
       - name: Logs on failure
         if: failure()
         run: docker compose -f testenv/compose.yaml logs

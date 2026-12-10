@@ -1,0 +1,86 @@
+# VPS A: the public site and the data stores. Caddy terminates TLS and
+# routes /api to the api and everything else to the web app. The worker
+# on VPS B reaches Postgres and Redis on DATA_BIND; keep those ports
+# behind a firewall that admits only VPS B.
+#   cp ../.env.example ../.env   # then edit
+#   docker compose --env-file ../.env up -d
+name: proxyprobe-app
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_URL: ${SITE_URL:?set SITE_URL}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+
+  web:
+    image: ghcr.io/${IMAGE_OWNER:?set IMAGE_OWNER}/proxy-checker-web:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+
+  api:
+    image: ghcr.io/${IMAGE_OWNER:?set IMAGE_OWNER}/proxy-checker:${TAG:-latest}
+    command: ["api"]
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
+      DATABASE_URL: postgres://${POSTGRES_USER:-proxyprobe}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-proxyprobe}?sslmode=disable
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY}
+      API_ADDR: ":8081"
+      # Caddy is the only client the api sees; it sets X-Forwarded-For.
+      API_TRUSTED_PROXIES: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
+      USER_AGENT: ${USER_AGENT:?set USER_AGENT}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-proxyprobe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-proxyprobe}
+    ports:
+      - "${DATA_BIND:-127.0.0.1}:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    # AOF persistence, fsync every second; the password protects the port
+    # the worker connects to.
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD}   # used by the healthcheck
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    ports:
+      - "${DATA_BIND:-127.0.0.1}:6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:
+  redisdata:

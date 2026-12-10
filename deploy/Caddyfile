@@ -1,0 +1,30 @@
+# Edge for the dev stack and VPS A. SITE_URL is the site address: a bare
+# host name gets automatic HTTPS, "http://localhost" stays plain HTTP.
+{$SITE_URL:http://localhost} {
+	# The web app sets its own Content-Security-Policy; the edge adds the rest.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# The result stream is NDJSON that must reach the browser line by line,
+	# so it is neither buffered nor compressed.
+	@stream path_regexp stream ^/api/v1/checks/[^/]+/stream$
+	handle @stream {
+		reverse_proxy api:8081 {
+			flush_interval -1
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy api:8081
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}

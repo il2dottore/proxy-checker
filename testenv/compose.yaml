@@ -2,6 +2,7 @@
 # no public proxies. Run:
 #   docker compose -f testenv/compose.yaml up -d --build
 #   docker compose -f testenv/compose.yaml run --rm tester
+#   docker compose -f testenv/compose.yaml run --rm api-it   # api + worker end to end
 #   docker compose -f testenv/compose.yaml down -v
 name: proxyprobe-testenv
 
@@ -22,6 +23,13 @@ x-addrs: &addrs
   MITM_V6: fd00:7072::24
   BLACKHOLE_V4: 172.31.72.30
 
+# Settings shared by the api and the worker. The key is a test value.
+x-app-env: &app-env
+  REDIS_URL: redis://redis:6379/0
+  DATABASE_URL: postgres://proxyprobe:proxyprobe@postgres:5432/proxyprobe?sslmode=disable
+  CREDENTIALS_KEY: a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=
+  SSRF_ALLOW_PREFIXES: 172.31.72.0/24,fd00:7072::/64
+
 services:
   echo:
     build: ..
@@ -37,8 +45,19 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
+    # The root certificate exists once Caddy has loaded its config.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/data/caddy/pki/authorities/local/root.crt"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
     networks:
-      proxytest: { ipv4_address: 172.31.72.11, ipv6_address: "fd00:7072::11" }
+      # echo.test resolves for every container, proxies included, so a
+      # service probe can name the host through a proxy.
+      proxytest:
+        ipv4_address: 172.31.72.11
+        ipv6_address: "fd00:7072::11"
+        aliases: [echo.test]
 
   gost:
     image: gogost/gost:3
@@ -80,6 +99,119 @@ services:
     networks:
       proxytest: { ipv4_address: 172.31.72.30 }
 
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    networks: [proxytest]
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: proxyprobe
+      POSTGRES_PASSWORD: proxyprobe
+      POSTGRES_DB: proxyprobe
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proxyprobe -d proxyprobe"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+    networks: [proxytest]
+
+  # Serves the blacklist and cloud-range fixtures over plain HTTP, so the
+  # worker's first sync works without internet.
+  feeds:
+    image: caddy:2
+    command: ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
+    volumes:
+      - ./intel:/srv:ro
+    networks: [proxytest]
+
+  # Writes small GeoLite2-style databases for the testenv networks into the
+  # intel volume, because the real files are not in the repository.
+  intel-init:
+    image: golang:1.27
+    working_dir: /src
+    environment:
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - ..:/src:ro
+      - intel:/out
+      - gocache:/root/.cache/go-build
+      - gomod:/go/pkg/mod
+    command: ["go", "run", "./testenv/intelgen", "/out"]
+    networks: [proxytest]
+
+  api:
+    build: ..
+    command: ["api"]
+    environment:
+      <<: *app-env
+      API_ADDR: ":8081"
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    networks: [proxytest]
+
+  worker:
+    build: ..
+    command: ["worker"]
+    restart: on-failure
+    # Caddy's CA directory is private to root; the worker must read the
+    # root certificate from it.
+    user: "0"
+    environment:
+      <<: *app-env
+      ECHO_URL: https://172.31.72.11/
+      ECHO_URL_V4: https://172.31.72.11/
+      ECHO_URL_V6: https://[fd00:7072::11]/
+      ECHO_SERVER_NAME: echo.test
+      ECHO_CA_FILE: /caddy/caddy/pki/authorities/local/root.crt
+      GEOIP_CITY_PATH: /intel/GeoLite2-City.mmdb
+      GEOIP_ASN_PATH: /intel/GeoLite2-ASN.mmdb
+      BLACKLIST_SOURCES: /fixtures/blacklists.yaml
+      CLOUD_SOURCES: /fixtures/cloud_ranges.yaml
+    volumes:
+      - ./intel:/fixtures:ro
+      - intel:/intel:ro
+      - caddy_data:/caddy:ro
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      caddy: { condition: service_healthy }
+      feeds: { condition: service_started }
+      intel-init: { condition: service_completed_successfully }
+      api: { condition: service_started }
+    networks: [proxytest]
+
+  # Drives a real check through the api and the worker against the proxies.
+  api-it:
+    image: golang:1.27
+    profiles: ["test"]
+    working_dir: /src
+    environment:
+      GOFLAGS: -buildvcs=false
+      API_URL: http://api:8081
+      DATABASE_URL: postgres://proxyprobe:proxyprobe@postgres:5432/proxyprobe?sslmode=disable
+    volumes:
+      - ..:/src:ro
+      - gocache:/root/.cache/go-build
+      - gomod:/go/pkg/mod
+    command: ["go", "test", "-tags", "integration", "-count=1", "-v", "-run", "TestIntegration", "./internal/httpapi/"]
+    depends_on:
+      api: { condition: service_started }
+      worker: { condition: service_started }
+      blackhole: { condition: service_healthy }
+      echo: { condition: service_started }
+      gost: { condition: service_started }
+      tinyproxy: { condition: service_started }
+      dante: { condition: service_started }
+      mitmproxy: { condition: service_started }
+    networks: [proxytest]
+
   tester:
     image: golang:1.27
     profiles: ["test"]
@@ -117,5 +249,6 @@ networks:
 
 volumes:
   caddy_data:
+  intel:
   gocache:
   gomod:
