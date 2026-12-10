@@ -76,17 +76,27 @@ type Store struct {
 	box     *secret.Box
 	now     func() time.Time
 	enqueue Enqueuer
+	ttl     time.Duration
 }
 
 // New returns a Store that encrypts credentials with box.
 func New(rdb *redis.Client, box *secret.Box) *Store {
-	return &Store{rdb: rdb, box: box, now: time.Now}
+	return &Store{rdb: rdb, box: box, now: time.Now, ttl: TTL}
 }
 
 // SetNow replaces the clock used for creation times and expiry decisions.
 // Redis still expires keys by its own clock, so a replacement clock must stay
 // close to real time or the keys vanish early. Call it before using the Store.
 func (s *Store) SetNow(now func() time.Time) { s.now = now }
+
+// SetTTL replaces how long a new check lives; end-to-end tests shorten it to
+// see an expired check. Non-positive values keep the current TTL. Call it
+// before using the Store.
+func (s *Store) SetTTL(d time.Duration) {
+	if d > 0 {
+		s.ttl = d
+	}
+}
 
 // SetEnqueuer sets the function Start and Recheck use to queue items. Call it
 // before using the Store.
@@ -112,7 +122,7 @@ func (s *Store) nowMS() (time.Time, int64) {
 // invalid are the parser's counts for this chunk.
 func (s *Store) Create(ctx context.Context, id uuid.UUID, set Settings, proxies []parse.Proxy, skipped, invalid int) (Meta, AddResult, error) {
 	now, nowMS := s.nowMS()
-	expires := now.Add(TTL)
+	expires := now.Add(s.ttl)
 	services, err := json.Marshal(set.Services)
 	if err != nil {
 		return Meta{}, AddResult{}, err

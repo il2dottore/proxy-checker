@@ -784,3 +784,16 @@ func TestRecheckRetriesFailedEnqueue(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrNotDone)
 	assert.Len(t, f.enq.Calls(), 2)
 }
+
+func TestSetTTLShortensNewChecks(t *testing.T) {
+	f := newFixture(t)
+	f.st.SetTTL(0) // non-positive keeps the default
+	m, _, err := f.st.Create(f.ctx, newID(t), settings(), proxies(1, 0), 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, store.TTL, m.ExpiresAt.Sub(m.CreatedAt))
+
+	f.st.SetTTL(5 * time.Second)
+	m, _, err = f.st.Create(f.ctx, newID(t), settings(), proxies(1, 0), 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 5*time.Second, m.ExpiresAt.Sub(m.CreatedAt))
+}

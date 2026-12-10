@@ -83,3 +83,23 @@ func TestLoadWorkerMissingEcho(t *testing.T) {
 	_, err := LoadWorker()
 	assert.Error(t, err)
 }
+
+func TestCheckTTLOverrideNeedsTestFlag(t *testing.T) {
+	setRequired(t)
+	t.Setenv("CHECK_TTL_OVERRIDE", "5s")
+
+	t.Setenv("PROXYPROBE_TEST", "1")
+	c, err := LoadAPI()
+	require.NoError(t, err)
+	assert.Equal(t, 5*time.Second, c.CheckTTL(), "honoured in a test environment")
+
+	t.Setenv("PROXYPROBE_TEST", "")
+	c, err = LoadAPI()
+	require.NoError(t, err)
+	assert.Zero(t, c.CheckTTL(), "ignored outside a test environment")
+
+	t.Setenv("PROXYPROBE_TEST", "0")
+	c, err = LoadAPI()
+	require.NoError(t, err)
+	assert.Zero(t, c.CheckTTL())
+}

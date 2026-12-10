@@ -44,6 +44,21 @@ type Common struct {
 	DeniedPorts   []uint16 `env:"DENIED_PORTS" envSeparator:"," envDefault:"25"`
 	UserAgent     string   `env:"USER_AGENT" envDefault:"ProxyProbe/0.1 (+abuse@example.invalid)"`
 	MetricsAddr   string   `env:"METRICS_ADDR" envDefault:":9090"`
+	// Test marks a test environment; it unlocks the test-only overrides.
+	Test bool `env:"PROXYPROBE_TEST"`
+	// CheckTTLOverride shortens how long a check lives. It is read only when
+	// Test is set; see CheckTTL.
+	CheckTTLOverride time.Duration `env:"CHECK_TTL_OVERRIDE"`
+}
+
+// CheckTTL returns the check lifetime override, or 0 for the default. The
+// override applies only in a test environment (PROXYPROBE_TEST=1), so a stray
+// variable in production changes nothing.
+func (c Common) CheckTTL() time.Duration {
+	if !c.Test {
+		return 0
+	}
+	return c.CheckTTLOverride
 }
 
 // API holds the settings of the api process.

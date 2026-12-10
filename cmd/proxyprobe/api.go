@@ -98,6 +98,7 @@ func runAPI(log *slog.Logger) int {
 	}
 
 	st := store.New(rdb, local.box)
+	st.SetTTL(cfg.CheckTTL())
 	st.SetEnqueuer(queue.Enqueue(rdb))
 	stopStreams := make(chan struct{})
 	handler := httpapi.NewServer(httpapi.Deps{
