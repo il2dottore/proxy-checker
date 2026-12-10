@@ -7,12 +7,12 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { routing } from "@/i18n/routing";
-import { SITE_URL } from "@/lib/seo";
+import { siteUrl } from "@/lib/seo";
 import "../globals.css";
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-};
+export function generateMetadata(): Metadata {
+  return { metadataBase: new URL(siteUrl()) };
+}
 
 export default async function LocaleLayout({
   children,

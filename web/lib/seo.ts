@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 
-// SITE_URL is the public origin used for canonical and Open Graph URLs.
-export const SITE_URL = (process.env.SITE_URL ?? "http://localhost").replace(/\/+$/, "");
+// siteUrl is the public origin used for canonical and Open Graph URLs. It is
+// read on every call so the value follows the runtime environment, not the
+// one present at build time.
+export function siteUrl(): string {
+  return (process.env.SITE_URL ?? "http://localhost").replace(/\/+$/, "");
+}
 
 export const SITE_NAME = "ProxyProbe";
 
@@ -14,7 +18,7 @@ export function pageMetadata({
   description: string;
   path: string;
 }): Metadata {
-  const url = SITE_URL + path;
+  const url = siteUrl() + path;
   return {
     title,
     description,
